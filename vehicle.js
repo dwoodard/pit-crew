@@ -71,14 +71,18 @@ export function partsFrom(ids){
   };
 }
 
-// send(command) returns the adapter's reply. store is localStorage or anything with getItem and setItem.
-export async function identify(send, store, look = lookUp){
+export async function readSupported(send){
   const replies = [];
   for (let base = 0; base <= 0xE0; base += 0x20) {
     replies.push(await send('01' + base.toString(16).toUpperCase().padStart(2, '0')));
     if (!supported(replies).has(base + 0x20)) break;
   }
-  const parts = partsFrom(supported(replies));
+  return supported(replies);
+}
+
+// send(command) returns the adapter's reply. store is localStorage or anything with getItem and setItem.
+export async function identify(send, store, look = lookUp, ids = null){
+  const parts = partsFrom(ids || await readSupported(send));
   const vin = parseVin(await send('0902'));
   const code = vin && modelCode(vin);
   const read = key => { try { return JSON.parse(store.getItem(key)); } catch (e) { return null; } };

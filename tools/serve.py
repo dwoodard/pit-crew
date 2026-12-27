@@ -69,6 +69,7 @@ def record(page):
             command = line[2:].strip().upper()
         elif command == '0902' and line.strip():
             line = '< (VIN hidden)' if line.startswith('< ') else '(VIN hidden)'
+        line = re.sub(r'\s*\r\s*', ' | ', line)
         if line.startswith('Error'):
             event(tab, line)
         elif line.strip():
@@ -76,7 +77,7 @@ def record(page):
         if line.startswith('< ') and re.fullmatch(r'01[0-9A-F]{2}', command):
             pid = int(command[2:], 16)
             name, decode = PIDS.get(pid, ('Not decoded', None))
-            got = replies(line[2:], '41' + command[2:])
+            got = replies(line[2:].replace(' | ', '\r'), '41' + command[2:])
             if got and decode:
                 try:
                     latest[command[2:]] = (name, decode(got[0]), time.time())
@@ -112,7 +113,7 @@ SCRIPT = b"""
     if (busy) { dirty = true; return; }
     busy = true;
     const log = document.getElementById('log').textContent;
-    const body = JSON.stringify({tab, errors, log: log.slice(-20000), size: log.length,
+    const body = JSON.stringify({tab, errors, log: log.slice(-20000), size: typeof logTotal === 'number' ? logTotal : log.length,
       connected: !document.getElementById('live').disabled,
       page: document.body.innerText.slice(0, 2000)});
     try { await fetch('/__report', {method: 'POST', body}); } catch (e) {}
@@ -150,11 +151,14 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args):
         super().__init__(*args, directory=str(ROOT))
 
+    def end_headers(self):
+        self.send_header('Cache-Control', 'no-store')
+        super().end_headers()
+
     def reply(self, status, body=b'', kind='text/plain; charset=utf-8'):
         self.send_response(status)
         self.send_header('Content-Type', kind)
         self.send_header('Content-Length', str(len(body)))
-        self.send_header('Cache-Control', 'no-store')
         self.end_headers()
         self.wfile.write(body)
 
