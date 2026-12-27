@@ -1,173 +1,173 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#111315" />
-    <meta name="description" content="Pit Crew race operations dashboard" />
-    <title>Pit Crew — Race Operations</title>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><rect width=%2264%22 height=%2264%22 rx=%2212%22 fill=%22%23111315%22/><path d=%22M16 46V36h8v10zm12 0V24h8v22zm12 0V12h8v34z%22 fill=%22%23d9ff43%22/></svg>" />
-    <link rel="stylesheet" href="styles.css" />
-  </head>
-  <body>
-    <div class="app-shell">
-      <aside class="sidebar">
-        <a class="brand" href="#" aria-label="Pit Crew home">
-          <span class="brand-mark" aria-hidden="true">
-            <span></span><span></span><span></span>
-          </span>
-          <span>PIT CREW</span>
-        </a>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pit Crew</title>
+<style>
+body{font:16px -apple-system,sans-serif;margin:0;padding:16px;background:#111;color:#eee}
+button,input{font-size:16px;padding:12px;margin:4px 2px;border-radius:8px;border:0}
+button{background:#2b6cff;color:#fff}
+button:disabled{background:#444}
+input{width:55%}
+pre{background:#000;padding:10px;height:45vh;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.g div{background:#222;border-radius:12px;padding:16px;text-align:center}
+.g b{display:block;font-size:40px}
+</style>
+</head>
+<body>
+<h2>Pit Crew</h2>
+<button id="connect">Connect</button>
+<div class="g">
+<div><b id="rpm">--</b>RPM</div>
+<div><b id="mph">--</b>MPH</div>
+<div><b id="temp">--</b>Coolant F</div>
+<div><b id="volt">--</b>Battery</div>
+</div>
+<button class="c" id="live" disabled>Start live</button>
+<button class="c" id="codes" disabled>Read codes</button>
+<p id="result"></p>
+<details><summary>Log</summary>
+<input id="cmd" placeholder="Command" autocapitalize="characters" autocorrect="off">
+<button class="c" id="send" disabled>Send</button>
+<pre id="log"></pre>
+<button id="copy">Copy log</button>
+</details>
+<script>
+const $ = id => document.getElementById(id);
+// Candidate serial services; not confirmed for this adapter
+const SERVICES = ['e7810a71-73ae-499d-8c15-faa9aef0c3f2', 0x18f0, 0xfff0, 0xffe0, 0x180a];
+let tx, buf = '', done = null, busy = false;
 
-        <nav class="nav" aria-label="Primary navigation">
-          <button class="nav-item active" data-view="dashboard" type="button" aria-label="Dashboard">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-            <span>Dashboard</span>
-          </button>
-          <button class="nav-item" data-view="timing" type="button" aria-label="Timing">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg>
-            <span>Timing</span>
-          </button>
-          <button class="nav-item" data-view="car" type="button" aria-label="Car">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15l2-5 3-2h8l3 2 2 5v4h-3v-2H6v2H3z"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M5 10h14"/></svg>
-            <span>Car</span>
-          </button>
-          <button class="nav-item" data-view="crew" type="button" aria-label="Crew">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M15 14a4 4 0 0 1 6 3v3"/></svg>
-            <span>Crew</span>
-          </button>
-        </nav>
+function log(s){ $('log').textContent += s + '\n'; $('log').scrollTop = $('log').scrollHeight; }
+function ready(on){ document.querySelectorAll('.c').forEach(b => b.disabled = !on); }
 
-        <button class="profile" type="button" aria-label="Open profile">
-          <span class="avatar">JD</span>
-          <span class="profile-copy">
-            <strong>Jack Daniels</strong>
-            <small>Race engineer</small>
-          </span>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
-        </button>
-      </aside>
+let live = false, can = true, queue = Promise.resolve();
 
-      <main class="main">
-        <header class="topbar">
-          <div>
-            <p class="eyebrow">RACE CONTROL / <span>LIVE</span></p>
-            <h1 id="page-title">Race Dashboard</h1>
-          </div>
-          <div class="top-actions">
-            <div class="race-clock" aria-label="Elapsed race time">
-              <small>RACE TIME</small>
-              <strong id="race-time">01:42:18</strong>
-            </div>
-            <button class="icon-button" type="button" aria-label="Notifications">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
-              <span class="notification-dot"></span>
-            </button>
-          </div>
-        </header>
+function onData(e){
+  buf += new TextDecoder().decode(e.target.value);
+  if (buf.includes('>') && done) done(buf.replace('>', '').trim());
+}
 
-        <div class="race-banner">
-          <div class="race-info">
-            <span class="round">ROUND 08</span>
-            <div>
-              <strong>SILVERSTONE GP</strong>
-              <small>British Grand Prix · 52 laps</small>
-            </div>
-          </div>
-          <div class="weather">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="4"/><path d="M12 8h2a5 5 0 0 1 0 10H6a4 4 0 0 1-1-7.87"/></svg>
-            <div><strong>18°</strong><small>Track 31°</small></div>
-          </div>
-        </div>
+async function transmit(c){
+  buf = '';
+  log('> ' + c);
+  let t;
+  const reply = new Promise(res => {
+    done = r => { done = null; res(r); };
+    t = setTimeout(() => done && done(''), 15000);
+  });
+  try {
+    const data = new TextEncoder().encode(c + '\r');
+    for (let i = 0; i < data.length; i += 20) {
+      const part = data.slice(i, i + 20);
+      if (tx.properties.write) await tx.writeValue(part);
+      else await tx.writeValueWithoutResponse(part);
+    }
+    const r = await reply;
+    log('< ' + (r || '(no reply)'));
+    return r;
+  } finally { clearTimeout(t); }
+}
+// One command at a time: the adapter cannot overlap requests
+function send(c){
+  const p = queue.then(() => transmit(c));
+  queue = p.catch(() => {});
+  return p;
+}
 
-        <section class="dashboard-grid">
-          <article class="panel position-panel">
-            <div class="panel-heading">
-              <div>
-                <p class="panel-kicker">CURRENT POSITION</p>
-                <h2><span id="position">3</span><small> / 20</small></h2>
-              </div>
-              <span class="gain">▲ 2</span>
-            </div>
-            <div class="mini-chart" aria-label="Position trend chart">
-              <svg viewBox="0 0 320 90" role="img">
-                <defs>
-                  <linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#d9ff43" stop-opacity=".25"/>
-                    <stop offset="100%" stop-color="#d9ff43" stop-opacity="0"/>
-                  </linearGradient>
-                </defs>
-                <path class="chart-area" d="M0 20 C35 20,42 52,70 52 S112 28,130 38 S176 70,200 54 S245 32,270 34 S300 14,320 18 L320 90 L0 90 Z"/>
-                <path class="chart-line" d="M0 20 C35 20,42 52,70 52 S112 28,130 38 S176 70,200 54 S245 32,270 34 S300 14,320 18"/>
-                <circle cx="320" cy="18" r="4"/>
-              </svg>
-            </div>
-            <div class="stat-row">
-              <div><small>GAP LEADER</small><strong>+12.842</strong></div>
-              <div><small>INTERVAL</small><strong>+1.204</strong></div>
-            </div>
-          </article>
+// Data bytes following a header such as 410C
+function bytes(r, head){
+  const line = r.split(/[\r\n]+/).map(l => l.replace(/\s/g, '')).find(l => l.startsWith(head));
+  return line ? (line.slice(head.length).match(/../g) || []).map(h => parseInt(h, 16)) : [];
+}
 
-          <article class="panel lap-panel">
-            <div class="panel-heading">
-              <div>
-                <p class="panel-kicker">LAP PERFORMANCE</p>
-                <h2 id="lap-time">1:32.418</h2>
-              </div>
-              <span class="lap-number">LAP <strong id="lap-number">36</strong></span>
-            </div>
-            <div class="sector-list">
-              <div class="sector complete">
-                <div><span>S1</span><strong>28.442</strong></div>
-                <div class="sector-bar"><i style="width: 92%"></i></div>
-              </div>
-              <div class="sector complete">
-                <div><span>S2</span><strong>31.108</strong></div>
-                <div class="sector-bar"><i style="width: 78%"></i></div>
-              </div>
-              <div class="sector live">
-                <div><span>S3</span><strong>32.868</strong></div>
-                <div class="sector-bar"><i style="width: 64%"></i></div>
-              </div>
-            </div>
-          </article>
+function parseCodes(r, isCan){
+  const lines = r.split(/[\r\n]+/).map(l => l.replace(/\s/g, ''));
+  const multi = lines.filter(l => /^[0-9A-F]:/.test(l)).map(l => l.slice(2)).join('');
+  const msgs = multi ? [multi] : lines;
+  const out = [];
+  for (const m of msgs.filter(l => l.startsWith('43'))) {
+    let h = m.slice(2), n = Infinity;
+    if (isCan) { n = parseInt(h.slice(0, 2), 16); h = h.slice(2); }
+    for (const x of (h.match(/.{4}/g) || []).slice(0, n)) {
+      if (x === '0000') continue;
+      const v = parseInt(x[0], 16);
+      out.push('PCBU'[v >> 2] + (v & 3) + x.slice(1));
+    }
+  }
+  return [...new Set(out)];
+}
 
-          <article class="panel tyre-panel">
-            <div class="panel-heading">
-              <div>
-                <p class="panel-kicker">TYRE STRATEGY</p>
-                <h2><span class="tyre-ring hard">H</span> Hard</h2>
-              </div>
-              <span class="laps-on">8 LAPS</span>
-            </div>
-            <div class="tyre-stats">
-              <div><small>TEMP</small><strong id="tyre-temp">94°</strong></div>
-              <div><small>WEAR</small><strong>18%</strong></div>
-              <div><small>PRESSURE</small><strong>21.8</strong></div>
-            </div>
-          </article>
+async function poll(){
+  while (live) {
+    let v = bytes(await send('010C'), '410C');
+    if (v.length > 1) $('rpm').textContent = Math.round((v[0] * 256 + v[1]) / 4);
+    v = bytes(await send('010D'), '410D');
+    if (v.length) $('mph').textContent = Math.round(v[0] * 0.621371);
+    v = bytes(await send('0105'), '4105');
+    if (v.length) $('temp').textContent = Math.round((v[0] - 40) * 9 / 5 + 32);
+    const volts = await send('ATRV');
+    if (volts) $('volt').textContent = volts;
+  }
+}
 
-          <article class="panel table-panel">
-            <div class="panel-heading table-heading">
-              <div>
-                <p class="panel-kicker">LIVE CLASSIFICATION</p>
-              </div>
-              <button class="text-button" type="button" id="timing-toggle">FULL TIMING</button>
-            </div>
-            <div class="standings" role="table" aria-label="Race standings">
-              <div class="standing header" role="row">
-                <span>POS</span><span>DRIVER</span><span>CAR</span><span>TYRE</span><span>GAP</span>
-              </div>
-              <div class="standing" role="row"><span>1</span><span><i class="flag uk"></i><strong>M. HAYDEN</strong></span><span>44</span><span class="compound med">M</span><span>—</span></div>
-              <div class="standing" role="row"><span>2</span><span><i class="flag nl"></i><strong>L. VERST</strong></span><span>1</span><span class="compound med">M</span><span>+8.214</span></div>
-              <div class="standing current" role="row"><span>3</span><span><i class="flag es"></i><strong>A. SORIANO</strong></span><span>55</span><span class="compound hard">H</span><span>+12.842</span></div>
-              <div class="standing" role="row"><span>4</span><span><i class="flag uk"></i><strong>O. PIERCE</strong></span><span>63</span><span class="compound soft">S</span><span>+14.046</span></div>
-              <div class="standing" role="row"><span>5</span><span><i class="flag fr"></i><strong>P. GASLY</strong></span><span>10</span><span class="compound med">M</span><span>+16.322</span></div>
-            </div>
-          </article>
-        </section>
-      </main>
-    </div>
-    <script src="script.js"></script>
-  </body>
+function stopLive(){ live = false; $('live').textContent = 'Start live'; }
+function fail(e){ log('Error: ' + e.message); $('result').textContent = 'Error: ' + e.message; stopLive(); }
+
+$('live').onclick = () => {
+  if (live) return stopLive();
+  live = true; $('live').textContent = 'Stop live';
+  poll().catch(fail);
+};
+$('codes').onclick = async () => {
+  try {
+    const r = await send('03');
+    const c = parseCodes(r, can);
+    $('result').textContent = c.length ? 'Codes: ' + c.join(', ')
+      : /43|NO ?DATA/.test(r) ? 'No stored codes reported' : 'Could not read codes. Check the log.';
+  } catch (e) { fail(e); }
+};
+$('send').onclick = () => { const c = $('cmd').value.trim(); if (c) send(c).catch(fail); };
+
+async function init(){
+  for (const c of ['ATZ', 'ATE0', 'ATL0', 'ATH0', 'ATSP0', '0100']) await send(c);
+  const n = (await send('ATDPN')).replace(/^A/, '');
+  can = /^[6-9ABC]$/.test(n);
+}
+
+$('connect').onclick = async () => {
+  try {
+    if (!navigator.bluetooth) throw new Error('No Web Bluetooth. Open this page in Bluefy.');
+    const dev = await navigator.bluetooth.requestDevice({acceptAllDevices: true, optionalServices: SERVICES});
+    log('Device: ' + dev.name);
+    dev.addEventListener('gattserverdisconnected', () => { log('Disconnected'); $('result').textContent = 'Disconnected'; ready(false); stopLive(); });
+    const server = await dev.gatt.connect();
+    const services = await server.getPrimaryServices();
+    let rx; tx = null;
+    for (const s of services) {
+      log('Service ' + s.uuid);
+      const chars = await s.getCharacteristics();
+      for (const ch of chars) {
+        const p = ch.properties;
+        log('  ' + ch.uuid + ' ' + ['read','write','writeWithoutResponse','notify','indicate'].filter(k => p[k]).join(','));
+      }
+      const n = chars.find(c => c.properties.notify || c.properties.indicate);
+      const w = chars.find(c => c.properties.write || c.properties.writeWithoutResponse);
+      if (n && w && !tx) { rx = n; tx = w; }
+    }
+    if (!tx) throw new Error('No write/notify pair found. Copy this log and send it to Claude.');
+    await rx.startNotifications();
+    rx.addEventListener('characteristicvaluechanged', onData);
+    $('result').textContent = 'Connecting to car...';
+    await init();
+    $('result').textContent = 'Connected';
+    ready(true);
+  } catch (e) { fail(e); }
+};
+
+$('copy').onclick = () => navigator.clipboard.writeText($('log').textContent).catch(() => log('Copy failed; select the text instead.'));
+</script>
+</body>
 </html>

@@ -1,5 +1,5 @@
 # Pit Crew
 
-A responsive race operations dashboard for GitHub Pages.
+Car app for the Vgate vLinker MC+ OBD adapter: live readings and check-engine codes over Web Bluetooth.
 
-Open the site at [dwoodard.github.io/pit-crew](https://dwoodard.github.io/pit-crew/).
+On iPhone, open https://dwoodard.github.io/pit-crew/ in the Bluefy browser.
