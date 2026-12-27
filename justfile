@@ -5,7 +5,7 @@ default:
     @just --list
 
 # Serve the app at http://localhost:5173 (Ctrl+C to stop)
-serve:
+dev:
     python3 -m http.server {{port}} --bind 127.0.0.1
 
 # Open the app in Chrome, which supports Web Bluetooth
