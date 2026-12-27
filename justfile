@@ -4,8 +4,9 @@ port := "5173"
 default:
     @just --list
 
-# Serve the app at http://localhost:5173 (Ctrl+C to stop)
+# Serve the app and open it in your regular Chrome (Ctrl+C to stop)
 dev:
+    @(sleep 1; just port={{port}} open) &
     python3 tools/serve.py {{port}}
 
 # Open the app in Chrome, which supports Web Bluetooth
