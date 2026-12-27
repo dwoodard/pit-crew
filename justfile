@@ -20,3 +20,7 @@ look:
 # List every reading the connected car supports, with current values
 scan:
     @python3 tools/scan.py {{port}}
+
+# Run the tests
+test:
+    node --test tests/*.test.mjs
