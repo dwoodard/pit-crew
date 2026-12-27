@@ -16,3 +16,7 @@ open:
 # Print the text, adapter log and errors of every open app tab
 look:
     @curl -sS http://localhost:{{port}}/__look
+
+# List every reading the connected car supports, with current values
+scan:
+    @python3 tools/scan.py {{port}}

@@ -1,10 +1,14 @@
 """Serve the app on localhost and keep a live copy of each open page's text and log.
 
-GET /__look prints the copies. The script is added while serving, so index.html
+GET /__look prints the copies. POST /__run sends one read-only command to the
+adapter through the connected page and returns the reply. The script is added while serving, so index.html
 and the published site are unchanged. Usage: python3 tools/serve.py <port>
 """
 import json
+import queue
+import re
 import sys
+import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,6 +18,12 @@ PORT = int(sys.argv[1])
 HOSTS = {f'localhost:{PORT}', f'127.0.0.1:{PORT}'}
 MAX_BODY = 200_000
 pages = {}
+
+# Reads only. Clearing codes (04), actuator tests (08) and adapter settings are refused.
+READ_ONLY = re.compile(r'01[0-9A-F]{2}|02[0-9A-F]{4}|03|07|0A|09[0-9A-F]{2}|ATRV|ATDP|ATDPN|ATI')
+commands = queue.Queue()
+results = queue.Queue()
+run_lock = threading.Lock()
 
 SCRIPT = b"""
 <script>
@@ -36,6 +46,22 @@ SCRIPT = b"""
   addEventListener('pagehide', () => navigator.sendBeacon('/__report', JSON.stringify({tab, closed: true})));
   new MutationObserver(report).observe(document.body, {childList: true, subtree: true, characterData: true});
   report();
+
+  // Run commands the server hands out, while the adapter is connected
+  (async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    while (true) {
+      try {
+        if (document.getElementById('live').disabled) { await wait(500); continue; }
+        const res = await fetch('/__next');
+        if (res.status !== 200) { if (res.status !== 204) await wait(1000); continue; }
+        const {id, command} = await res.json();
+        let reply, error;
+        try { reply = await send(command); } catch (e) { error = String(e); }
+        await fetch('/__result', {method: 'POST', body: JSON.stringify({id, reply, error})});
+      } catch (e) { await wait(1000); }
+    }
+  })();
 })();
 </script>
 """
@@ -59,6 +85,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(403)
         if self.path == '/__look':
             return self.reply(200, look().encode())
+        if self.path == '/__next':
+            try:
+                item = commands.get(timeout=10)
+            except queue.Empty:
+                return self.reply(204)
+            return self.reply(200, json.dumps(item).encode(), 'application/json')
         if self.path.split('?')[0] in ('/', '/index.html'):
             html = (ROOT / 'index.html').read_bytes()
             return self.reply(200, html.replace(b'</body>', SCRIPT + b'</body>'), 'text/html; charset=utf-8')
@@ -67,18 +99,48 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         size = int(self.headers.get('Content-Length') or 0)
         origin = (self.headers.get('Origin') or '').removeprefix('http://')
-        if self.path != '/__report' or origin not in HOSTS or size > MAX_BODY:
+        if self.path == '/__run':
+            return self.run_command(size)
+        if self.path not in ('/__report', '/__result') or origin not in HOSTS or size > MAX_BODY:
             self.close_connection = True
             return self.reply(403)
         data = json.loads(self.rfile.read(size))
-        if data.get('closed'):
+        if self.path == '/__result':
+            results.put(data)
+        elif data.get('closed'):
             pages.pop(data['tab'], None)
         else:
             pages[data['tab']] = data | {'at': time.time()}
         self.reply(204)
 
+    def run_command(self, size):
+        # Browsers cannot send this header across sites, so only local tools get through
+        if self.headers.get('Host') not in HOSTS or self.headers.get('X-Pit-Crew') != '1' or size > 100:
+            self.close_connection = True
+            return self.reply(403)
+        command = self.rfile.read(size).decode('ascii', 'replace').strip().upper()
+        if not READ_ONLY.fullmatch(command):
+            return self.reply(400, b'Refused: not a read-only command\n')
+        with run_lock:
+            for q in (commands, results):
+                while not q.empty():
+                    q.get_nowait()
+            item = {'id': str(time.time_ns()), 'command': command}
+            commands.put(item)
+            end = time.time() + 20
+            while (left := end - time.time()) > 0:
+                try:
+                    data = results.get(timeout=left)
+                except queue.Empty:
+                    break
+                if data['id'] == item['id']:
+                    if data.get('error'):
+                        return self.reply(502, data['error'].encode())
+                    return self.reply(200, (data.get('reply') or '').encode())
+        self.reply(504, b'No reply. Is the page open and connected?\n')
+
     def log_message(self, fmt, *args):
-        if self.path not in ('/__report', '/__look'):
+        if not self.path.startswith('/__'):
             super().log_message(fmt, *args)
 
 
