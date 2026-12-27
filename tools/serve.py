@@ -20,7 +20,7 @@ MAX_BODY = 200_000
 pages = {}
 
 # Reads only. Clearing codes (04), actuator tests (08) and adapter settings are refused.
-READ_ONLY = re.compile(r'01[0-9A-F]{2}|02[0-9A-F]{4}|03|07|0A|09[0-9A-F]{2}|ATRV|ATDP|ATDPN|ATI')
+READ_ONLY = re.compile(r'01[0-9A-F]{2}|02[0-9A-F]{4}|03|06[0-9A-F]{2}|07|0A|09[0-9A-F]{2}|22[0-9A-F]{4}|ATRV|ATDP|ATDPN|ATI')
 commands = queue.Queue()
 results = queue.Queue()
 run_lock = threading.Lock()

@@ -33,7 +33,7 @@ def supported(mode):
     for base in range(0, 0x100, 0x20):
         got = replies(ask(f'{mode:02X}{base:02X}'), f'{mode + 0x40:02X}{base:02X}')
         if mode == 9:
-            got = [d[1:] for d in got]  # mode 09 puts an item count first
+            got = [d[-4:] for d in got]  # some cars put an item count first
         here = {base + i + 1 for d in got for i in range(min(32, len(d) * 8)) if d[i // 8] >> (7 - i % 8) & 1}
         found |= here
         if base + 0x20 not in here:
