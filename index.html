@@ -2,48 +2,53 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0E1615">
 <title>Pit Crew</title>
-<style>
-body{font:16px -apple-system,sans-serif;margin:0;padding:16px;background:#111;color:#eee}
-button,input{font-size:16px;padding:12px;margin:4px 2px;border-radius:8px;border:0}
-button{background:#2b6cff;color:#fff}
-button:disabled{background:#444}
-input{width:55%}
-pre{background:#000;padding:10px;height:45vh;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px}
-.g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
-.g div{background:#222;border-radius:12px;padding:16px;text-align:center}
-.g b{display:block;font-size:40px}
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h2>Pit Crew <small>v7</small></h2>
-<button id="connect">Connect</button>
-<div class="g">
-<div><b id="rpm">--</b>RPM</div>
-<div><b id="mph">--</b>MPH</div>
-<div><b id="temp">--</b>Coolant F</div>
-<div><b id="volt">--</b>Battery</div>
-</div>
-<button class="c" id="live" disabled>Start live</button>
+<header>
+<h1>Pit Crew <small>v8</small></h1>
+<span id="name"></span>
+<select id="kind" aria-label="Vehicle type" hidden>
+<option value="car">Car</option><option value="suv">SUV</option><option value="van">Van</option><option value="pickup">Pickup</option><option value="unknown">Something else</option>
+</select>
+</header>
+<main>
+<p id="headline" aria-live="polite"><span id="now"></span> <span id="look"></span></p>
+<div id="stage"><svg id="vehicle" role="img" aria-label="Vehicle from above, front at the top"></svg><svg id="leaders" aria-hidden="true"></svg></div>
+<div id="controls">
+<button id="connect" class="main">Connect</button>
+<button id="other" hidden>Other adapter</button>
+<button class="c" id="live" disabled>Pause</button>
 <button class="c" id="codes" disabled>Read codes</button>
-<p id="result"></p>
+<p id="result" role="status"></p>
+</div>
 <details><summary>Log</summary>
-<input id="cmd" placeholder="Command" autocapitalize="characters" autocorrect="off">
+<input id="cmd" placeholder="Command" aria-label="Command" autocapitalize="characters" autocorrect="off">
 <button class="c" id="send" disabled>Send</button>
 <pre id="log"></pre>
 <button id="copy">Copy log</button>
 </details>
+</main>
+<aside id="panel" aria-label="Part details" hidden><button id="close">Close</button><div id="detail"></div></aside>
 <script>
 const $ = id => document.getElementById(id);
 // Candidate serial services; not confirmed for this adapter
 const SERVICES = ['e7810a71-73ae-499d-8c15-faa9aef0c3f2', '000018f0-0000-1000-8000-00805f9b34fb', '0000fff0-0000-1000-8000-00805f9b34fb', '0000ffe0-0000-1000-8000-00805f9b34fb', '0000180a-0000-1000-8000-00805f9b34fb'];
 let tx, buf = '', done = null, busy = false;
 
-function log(s){ $('log').textContent += s + '\n'; $('log').scrollTop = $('log').scrollHeight; }
+function log(s){
+  const box = $('log');
+  logTotal += s.length + 1;
+  box.textContent = (box.textContent + s + '\n').slice(-40000);
+  box.scrollTop = box.scrollHeight;
+}
+const say = s => { $('result').textContent = s; };
 function ready(on){ document.querySelectorAll('.c').forEach(b => b.disabled = !on); }
 
-let live = false, can = true, queue = Promise.resolve();
+let queue = Promise.resolve(), logTotal = 0;
 
 function onData(e){
   buf += new TextDecoder().decode(e.target.value);
@@ -62,11 +67,20 @@ async function transmit(c){
     const data = new TextEncoder().encode(c + '\r');
     for (let i = 0; i < data.length; i += 20) {
       const part = data.slice(i, i + 20);
-      if (tx.properties.write) await tx.writeValue(part);
-      else await tx.writeValueWithoutResponse(part);
+      for (let tries = 0; ; tries++) {
+        try {
+          if (tx.properties.write) await tx.writeValue(part);
+          else await tx.writeValueWithoutResponse(part);
+          break;
+        } catch (e) {
+          // Chrome can still be finishing the last Bluetooth step
+          if (tries >= 8 || !/in progress/i.test(String(e))) throw e;
+          await new Promise(r => setTimeout(r, 250));
+        }
+      }
     }
     const r = await reply;
-    log('< ' + (r || '(no reply)'));
+    log('< ' + (c === '0902' ? '(VIN hidden)' : r || '(no reply)'));
     return r;
   } finally { clearTimeout(t); }
 }
@@ -77,87 +91,46 @@ function send(c){
   return p;
 }
 
-// Data bytes following a header such as 410C
-function bytes(r, head){
-  const line = r.split(/[\r\n]+/).map(l => l.replace(/\s/g, '')).find(l => l.startsWith(head));
-  return line ? (line.slice(head.length).match(/../g) || []).map(h => parseInt(h, 16)) : [];
-}
-
-function parseCodes(r, isCan){
-  const lines = r.split(/[\r\n]+/).map(l => l.replace(/\s/g, ''));
-  const multi = lines.filter(l => /^[0-9A-F]:/.test(l)).map(l => l.slice(2)).join('');
-  const msgs = multi ? [multi] : lines;
-  const out = [];
-  for (const m of msgs.filter(l => l.startsWith('43'))) {
-    let h = m.slice(2), n = Infinity;
-    if (isCan) { n = parseInt(h.slice(0, 2), 16); h = h.slice(2); }
-    for (const x of (h.match(/.{4}/g) || []).slice(0, n)) {
-      if (x === '0000') continue;
-      const v = parseInt(x[0], 16);
-      out.push('PCBU'[v >> 2] + (v & 3) + x.slice(1));
-    }
-  }
-  return [...new Set(out)];
-}
-
-async function poll(){
-  while (live) {
-    let v = bytes(await send('010C'), '410C');
-    if (v.length > 1) $('rpm').textContent = Math.round((v[0] * 256 + v[1]) / 4);
-    v = bytes(await send('010D'), '410D');
-    if (v.length) $('mph').textContent = Math.round(v[0] * 0.621371);
-    v = bytes(await send('0105'), '4105');
-    if (v.length) $('temp').textContent = Math.round((v[0] - 40) * 9 / 5 + 32);
-    const volts = await send('ATRV');
-    if (volts) $('volt').textContent = volts;
-  }
-}
-
-function stopLive(){ live = false; $('live').textContent = 'Start live'; }
 let step = 'start';
-function mark(s){ step = s; log('Step: ' + s); $('result').textContent = s + '...'; }
+function mark(s){ step = s; log('Step: ' + s); say(s[0].toUpperCase() + s.slice(1) + '…'); }
 function fail(e){
   const why = (e && (e.message || e.name)) || String(e);
+  if (step === 'choosing device' && e && e.name === 'NotFoundError') { log('No device picked'); return say('No device picked.'); }
   log('Error at ' + step + ': ' + why);
-  $('result').textContent = 'Error at ' + step + ': ' + why;
+  say('Error at ' + step + ': ' + why);
   document.querySelector('details').open = true;
-  stopLive();
 }
 
-$('live').onclick = () => {
-  if (live) return stopLive();
-  live = true; $('live').textContent = 'Stop live';
-  poll().catch(fail);
-};
-$('codes').onclick = async () => {
-  try {
-    const r = await send('03');
-    await checkProtocol();
-    const c = parseCodes(r, can);
-    $('result').textContent = c.length ? 'Codes: ' + c.join(', ')
-      : /43|NO ?DATA/.test(r) ? 'No stored codes reported' : 'Could not read codes. Check the log.';
-  } catch (e) { fail(e); }
-};
 $('send').onclick = () => { const c = $('cmd').value.trim(); if (c) send(c).catch(fail); };
 
 async function init(){
   for (const c of ['ATZ', 'ATE0', 'ATL0', 'ATH0', 'ATSP0', '0100']) await send(c);
 }
-// Ask after the car has answered: before that the protocol is unknown (A0)
-async function checkProtocol(){
-  const n = (await send('ATDPN')).replace(/^A/, '');
-  can = /^[6-9ABC]$/.test(n);
+// app.js draws the view and fills in onConnect and onDisconnect
+window.adapter = {send, say, fail, onConnect(){}, onDisconnect(){}};
+
+// ---- Connecting. The last adapter that worked is remembered by name, so coming back takes one click or none.
+let device = null, opening = false, online = false, retries = 0;
+const saved = name => { try { return name ? localStorage.setItem('adapter', name) : localStorage.getItem('adapter'); } catch (e) { return null; } };
+const pause = ms => new Promise(r => setTimeout(r, ms));
+function buttons(){
+  const name = device ? device.name : saved();
+  $('connect').textContent = name ? 'Connect to ' + name : 'Connect';
+  $('connect').hidden = online; $('connect').disabled = opening;
+  $('other').hidden = online || opening || !name;
 }
 
-$('connect').onclick = async () => {
+async function open(dev){
+  opening = true; buttons();
   try {
-    if (!navigator.bluetooth) throw new Error('No Web Bluetooth. Open this page in Bluefy.');
-    mark('choosing device');
-    const dev = await navigator.bluetooth.requestDevice({acceptAllDevices: true, optionalServices: SERVICES});
+    if (device !== dev) dev.addEventListener('gattserverdisconnected', dropped);
+    device = dev;
     log('Device: ' + dev.name);
-    dev.addEventListener('gattserverdisconnected', () => { log('Disconnected'); $('result').textContent = 'Disconnected'; ready(false); stopLive(); });
     mark('connecting to adapter');
-    const server = await dev.gatt.connect();
+    let t;
+    const server = await Promise.race([dev.gatt.connect(), new Promise((_, no) => {
+      t = setTimeout(() => { dev.gatt.disconnect(); no(new Error('The adapter did not answer. Check that it is plugged in and in range.')); }, 12000);
+    })]).finally(() => clearTimeout(t));
     mark('listing services');
     let services = [];
     try { services = await server.getPrimaryServices(); }
@@ -180,18 +153,62 @@ $('connect').onclick = async () => {
       const w = chars.find(c => c.properties.write || c.properties.writeWithoutResponse);
       if (n && w && !tx) { rx = n; tx = w; }
     }
-    if (!tx) throw new Error('No write/notify pair found. Copy this log and send it to Claude.');
+    if (!tx) throw new Error('This does not look like an OBD adapter. Pick another one, or copy this log and send it to Claude.');
     mark('starting notifications');
     await rx.startNotifications();
     rx.addEventListener('characteristicvaluechanged', onData);
     mark('talking to the car');
     await init();
-    $('result').textContent = 'Connected';
+    mark('reading the vehicle');
+    say('');
+    saved(dev.name);
+    online = true; retries = 0;
     ready(true);
-  } catch (e) { fail(e); }
-};
+    adapter.onConnect();
+  } finally { opening = false; buttons(); }
+}
+
+// A lost connection is retried a few times before asking the user
+async function dropped(){
+  if (opening || !online) return;
+  online = false;
+  log('Disconnected'); ready(false); adapter.onDisconnect(); buttons();
+  while (!online && !opening && retries < 4) {
+    say('Connection lost. Reconnecting…');
+    await pause([500, 2000, 5000, 10000][retries++]);
+    if (online || opening) return;
+    try { return await open(device); } catch (e) { log('Reconnect failed: ' + (e.message || e)); }
+  }
+  if (!online && !opening) say('Disconnected. Click Connect to try again.');
+}
+
+async function pick(any){
+  if (!navigator.bluetooth) throw new Error('No Web Bluetooth. Open this page in Bluefy.');
+  mark('choosing device');
+  const name = !any && saved();
+  return navigator.bluetooth.requestDevice(name ? {filters: [{name}], optionalServices: SERVICES} : {acceptAllDevices: true, optionalServices: SERVICES});
+}
+async function connect(any){
+  if (opening || online) return;
+  retries = 0;
+  try { await open(!any && device || await pick(any)); }
+  catch (e) { if (any || step !== 'choosing device') device = null; buttons(); fail(e); }
+}
+$('connect').onclick = () => connect(false);
+$('other').onclick = () => connect(true);
+
+// Browsers that remember permission can reconnect after a reload without the picker
+addEventListener('load', async () => {
+  buttons();
+  if (!saved() || !navigator.bluetooth || !navigator.bluetooth.getDevices) return;
+  try {
+    const dev = (await navigator.bluetooth.getDevices()).find(d => d.name === saved());
+    if (dev && !opening && !online) await open(dev);
+  } catch (e) { device = null; buttons(); log('Automatic connect failed: ' + (e.message || e)); say('Click Connect to continue.'); }
+});
 
 $('copy').onclick = () => navigator.clipboard.writeText($('log').textContent).catch(() => log('Copy failed; select the text instead.'));
 </script>
+<script type="module" src="app.js"></script>
 </body>
 </html>
