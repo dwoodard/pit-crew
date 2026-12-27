@@ -114,7 +114,15 @@ async function poll(){
 }
 
 function stopLive(){ live = false; $('live').textContent = 'Start live'; }
-function fail(e){ log('Error: ' + e.message); $('result').textContent = 'Error: ' + e.message; stopLive(); }
+let step = 'start';
+function mark(s){ step = s; log('Step: ' + s); $('result').textContent = s + '...'; }
+function fail(e){
+  const why = (e && (e.message || e.name)) || String(e);
+  log('Error at ' + step + ': ' + why);
+  $('result').textContent = 'Error at ' + step + ': ' + why;
+  document.querySelector('details').open = true;
+  stopLive();
+}
 
 $('live').onclick = () => {
   if (live) return stopLive();
@@ -140,11 +148,22 @@ async function init(){
 $('connect').onclick = async () => {
   try {
     if (!navigator.bluetooth) throw new Error('No Web Bluetooth. Open this page in Bluefy.');
+    mark('choosing device');
     const dev = await navigator.bluetooth.requestDevice({acceptAllDevices: true, optionalServices: SERVICES});
     log('Device: ' + dev.name);
     dev.addEventListener('gattserverdisconnected', () => { log('Disconnected'); $('result').textContent = 'Disconnected'; ready(false); stopLive(); });
+    mark('connecting to adapter');
     const server = await dev.gatt.connect();
-    const services = await server.getPrimaryServices();
+    mark('listing services');
+    let services = [];
+    try { services = await server.getPrimaryServices(); }
+    catch (e) { log('Full list failed: ' + e); }
+    // Some browsers only return services when asked one at a time
+    if (!services.length) {
+      for (const id of SERVICES) {
+        try { services.push(await server.getPrimaryService(id)); } catch (e) {}
+      }
+    }
     let rx; tx = null;
     for (const s of services) {
       log('Service ' + s.uuid);
@@ -158,9 +177,10 @@ $('connect').onclick = async () => {
       if (n && w && !tx) { rx = n; tx = w; }
     }
     if (!tx) throw new Error('No write/notify pair found. Copy this log and send it to Claude.');
+    mark('starting notifications');
     await rx.startNotifications();
     rx.addEventListener('characteristicvaluechanged', onData);
-    $('result').textContent = 'Connecting to car...';
+    mark('talking to the car');
     await init();
     $('result').textContent = 'Connected';
     ready(true);
