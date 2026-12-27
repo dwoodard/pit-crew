@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {SCENES, RECORDED, answer, demoDevice} from '../demo.js';
-import {READINGS, decode, parseCodes, parseCatalystTest} from '../readings.js';
+import {READINGS, decode, parseCodes, parseTests, limitUsed} from '../readings.js';
 import {identify, readSupported} from '../vehicle.js';
 
 const store = () => ({getItem: () => null, setItem(){}});
@@ -20,7 +20,9 @@ test('scenes look like what they are called', async () => {
   assert.deepEqual(parseCodes(answer('idle', '03', 0), true), ['P0430']);
   assert.deepEqual(parseCodes(answer('faults', '03', 0), true), ['P0301', 'P0171', 'P0455']);
   assert.deepEqual(parseCodes(answer('pickup', '03', 0), true), []);
-  assert.equal(parseCatalystTest(answer('idle', '0622', 0)).share, .76);
+  assert.equal(limitUsed(parseTests(answer('idle', '0622', 0))), .76);
+  assert.deepEqual(parseCodes(answer('misfire', '03', 5), true), ['P0430']); assert.deepEqual(parseCodes(answer('misfire', '03', 20), true), ['P0430', 'P0301']);
+  assert.equal(answer('battery', 'ATRV', 20), '12.0V'); assert.equal(answer('battery', 'ATRV', 2), '13.6V');
   assert.equal((await identify(ask('idle'), store(), async () => SCENES.idle.vehicle)).parts.banks, 2);
   const p = await identify(ask('pickup'), store(), async () => SCENES.pickup.vehicle);
   assert.equal(p.parts.banks, 1); assert.equal(p.kind, 'pickup');

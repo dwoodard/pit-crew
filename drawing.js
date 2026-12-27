@@ -1,5 +1,6 @@
-// The vehicle seen from above, front at the top. Paths are written nose-left
-// (x along the vehicle, y across it) and turned by one transform.
+// The vehicle seen from above, front at the top, with every part it reports.
+// Paths are written nose-left (x along the vehicle, y across it, driver's side at high y)
+// and turned by one transform. Positions are general, not exact for any model.
 
 const NS = 'http://www.w3.org/2000/svg';
 export function el(tag, attrs = {}, parent){
@@ -8,8 +9,12 @@ export function el(tag, attrs = {}, parent){
   if (parent) parent.append(e);
   return e;
 }
+// Where a point of the vehicle lands on the turned drawing
+export const turned = (x, y) => [690 - y, x - 120];
+
 const box = (g, cls, x, y, width, height, rx) => el('rect', {class: cls, x, y, width, height, rx}, g);
 const path = (g, cls, d) => el('path', {class: cls, d}, g);
+const dot = (g, cls, cx, cy, r) => el('circle', {class: cls, cx, cy, r}, g);
 
 const TAIL = {
   car: 'L1080 236C1220 236 1300 270 1300 370L1300 530C1300 630 1220 664 1080 664',
@@ -32,57 +37,166 @@ function body(g, kind){
   if (kind === 'pickup') { box(g, 'roof', 628, 304, 190, 292, 26); path(g, 'glass', 'M826 316L826 584L852 596L852 304Z'); box(g, 'bed', 884, 268, 392, 364, 14); }
 }
 
-// Draws the vehicle and returns where each part is, plus the pieces that change live
+// Everything a two-sided engine can report, for the landing page
+export const ALL = {engine: true, air: true, throttle: true, banks: 2, catalyst: true, exhaust: true, fuel: true, coolant: true, egr: true, vapor: true, pedal: true, computer: true, sensors: true};
+
+// Draws the vehicle. Returns where each part is (at), the pieces that change live (live),
+// and each part's group by name (part) so it can be marked.
 export function draw(svg, kind, parts, cylinders){
   svg.replaceChildren();
-  svg.setAttribute('viewBox', '0 0 480 1200');
-  const g = el('g', {transform: 'matrix(0 1 -1 0 690 -120)'}, svg);
+  const g = el('g', {class: 'car', transform: 'matrix(0 1 -1 0 690 -120)'}, svg);
   body(g, outline(kind));
-  const at = {}, live = {air: [], exhaust: []};
-  const pipe = (list, name, d) => { const base = path(g, 'pipe ' + name, d), flow = path(g, 'flow ' + name, d); list.push(base, flow); };
-  if (!parts) return {g, at, live};
+  const at = {speed: [1030, 640]}, live = {}, part = {};
+  const group = (name, area) => part[name] = el('g', {class: 'part ' + name, 'data-part': name, 'data-area': area}, g);
+  const pipe = (p, cls, d) => { path(p, 'pipe ' + cls, d); path(p, 'flow ' + cls, d); };
+  const ring = (p, x, y, r) => { for (const k of [1, 1.3]) dot(p, 'ring', x, y, r * k); };
+  if (!parts) return {g, at, live, part};
   const two = parts.banks === 2, ax = two ? 314 : 262;
+
+  // Lines that run underneath
+  const lines = el('g', {class: 'lines'}, g);
+  if (parts.fuel) path(lines, 'thin fuel', 'M880 582L880 610L470 610C430 610 420 560 388 500');
+  if (parts.vapor) path(lines, 'thin fuel dashed', `M1060 345L1040 296L440 296C330 296 ${ax} 306 ${ax} 362`);
+  if (parts.coolant) path(lines, 'hose', 'M170 350L240 350M170 374L240 374');
+  path(lines, 'wire', parts.computer ? 'M274 292C300 262 340 262 452 264M496 268C530 270 545 330 545 566' : 'M274 292C400 262 545 262 545 566');
+
   if (parts.fuel) {
-    box(g, 'tank', 866, 318, 92, 264, 16);
-    live.fuel = box(g, 'level', 870, 450, 84, 128, 10);
+    const p = group('fuel', 'fuel');
+    box(p, 'tank', 866, 318, 92, 264, 16);
+    live.fuel = box(p, 'level', 870, 322, 84, 256, 10);
     at.fuel = [912, 345];
   }
+  if (parts.vapor) {
+    const p = group('vapor', 'fuel');
+    ring(p, 1087, 356, 54);
+    box(p, 'canister', 1060, 322, 54, 68, 10);
+    path(p, 'thin fuel', 'M1076 338L1098 338M1076 356L1098 356M1076 374L1098 374');
+    dot(p, 'valve fuel', 560, 296, 9);
+    at.vapor = [1087, 340]; at.purge = [850, 296];
+  }
   if (parts.exhaust || parts.catalyst) {
-    if (two) pipe(live.exhaust, 'ex', 'M212 470L212 498C214 548 470 548 484 490C488 474 500 470 520 470');
-    pipe(live.exhaust, 'ex', 'M430 440C470 440 470 470 520 470');
-    pipe(live.exhaust, 'ex', 'M520 470L1120 470C1170 470 1150 560 1200 560L1312 560');
-    at.mixture = [1080, 470];
+    const p = group('exhaust', 'exhaust');
+    if (two) pipe(p, 'ex', 'M212 470L212 498C214 548 470 548 484 490C488 474 500 470 520 470');
+    pipe(p, 'ex', 'M430 440C470 440 470 470 520 470');
+    pipe(p, 'ex', 'M520 470L1120 470C1170 470 1150 560 1200 560L1312 560');
+  }
+  if (parts.egr) {
+    const p = group('egr', 'exhaust');
+    path(p, 'thin ex', `M416 392L416 344C416 326 404 326 390 326L${ax + 22} 326C${ax + 4} 326 ${ax} 338 ${ax} 362`);
+    ring(p, 365, 326, 30);
+    dot(p, 'valve ex', 365, 326, 12); path(p, 'plate', 'M357 326L373 326');
+    at.egr = [365, 326];
+  }
+  if (parts.coolant) {
+    const p = group('coolant', 'engine');
+    ring(p, 161, 450, 60);
+    box(p, 'radiator', 152, 338, 18, 224, 4);
+    path(p, 'fins', 'M152 366L170 366M152 394L170 394M152 422L170 422M152 450L170 450M152 478L170 478M152 506L170 506M152 534L170 534');
+    at.coolant = [162, 540]; at.coolant2 = [162, 376];
   }
   if (parts.engine) {
-    box(g, 'engine', 240, 340, 148, 172, 12);
+    const p = group('engine', 'engine');
+    box(p, 'block', 240, 340, 148, 172, 12);
     const each = Math.min(6, Math.max(1, Math.round((cylinders || (two ? 6 : 4)) / parts.banks)));
-    for (const x of two ? [247, 333] : [310]) {
-      box(g, 'bank', x, 348, 48, 156, 10);
+    // Numbered from the passenger side: bank 1 first, then bank 2
+    (two ? [333, 247] : [310]).forEach((x, bank) => {
+      box(p, 'bank', x, 348, 48, 156, 10);
       const gap = 156 / each, r = Math.min(16, gap * .36);
-      for (let i = 0; i < each; i++) el('circle', {class: 'cylinder', cx: x + 24, cy: 348 + gap * (i + .5), r}, g);
-    }
-    at.engine = [ax, 385];
+      for (let i = 0; i < each; i++) {
+        const n = bank * each + i + 1, cy = 348 + gap * (i + .5);
+        dot(p, 'cylinder', x + 24, cy, r).dataset.cylinder = n;
+        el('text', {class: 'number', transform: `matrix(0 -1 1 0 ${x + 24} ${cy})`, dy: '.36em', 'font-size': r * 1.1}, p).textContent = n;
+        at['cylinder' + n] = [x + 24, cy];
+      }
+    });
+    at.engine = [two ? 357 : 334, 386];
   }
   if (parts.air) {
-    pipe(live.air, 'in', `M146 584L190 584M236 584C${ax - 14} 584 ${ax} 570 ${ax} 520L${ax} 362`);
-    for (const y of [376, 426, 476]) path(g, 'runner', two ? `M297 ${y}L331 ${y}` : `M${ax} ${y}L308 ${y}`);
-    box(g, 'airbox', 186, 562, 54, 44, 8);
-    at.air = [213, 584];
+    const p = group('air', 'engine');
+    ring(p, 213, 584, 46);
+    pipe(p, 'in', `M146 584L190 584M236 584C${ax - 14} 584 ${ax} 570 ${ax} 520L${ax} 362`);
+    for (const y of [376, 426, 476]) path(p, 'runner', two ? `M297 ${y}L331 ${y}` : `M${ax} ${y}L308 ${y}`);
+    box(p, 'airbox', 186, 562, 54, 44, 8);
+    at.air = [213, 584]; at.manifold = [ax, 490];
   }
   if (parts.throttle) {
-    el('circle', {class: 'throttle', cx: ax, cy: 538, r: 13}, g);
-    live.plate = el('line', {class: 'plate', x1: ax - 11, y1: 538, x2: ax + 11, y2: 538}, g);
+    const p = group('throttle', 'engine');
+    ring(p, ax, 538, 32);
+    dot(p, 'valve in', ax, 538, 14);
+    live.plate = el('line', {class: 'plate', x1: ax - 11, y1: 538, x2: ax + 11, y2: 538}, p);
     live.plateAt = [ax, 538];
     at.throttle = [ax, 538];
   }
   if (parts.catalyst || parts.exhaust) for (const [name, x] of two ? [['cat2', 196], ['cat1', 400]] : [['cat1', 400]]) {
-    const c = el('g', {class: 'cat', 'data-part': name}, g);
-    for (const r of [60, 78]) el('circle', {class: 'ring', cx: x + 16, cy: 434, r}, c);
-    box(c, 'can', x, 392, 32, 84, 10);
-    at[name] = [x + 16, 430];
+    const p = group(name, 'exhaust');
+    ring(p, x + 16, 434, 60);
+    box(p, 'can', x, 392, 32, 84, 10);
+    at[name] = [x + 16, 412];
   }
-  box(g, 'plug', 532, 566, 26, 18, 4);
-  at.adapter = [545, 575];
-  at.speed = [1030, 640];
-  return {g, at, live};
+  if (parts.sensors) for (const [name, x, y, shown] of [['mix2', 188, 404, two], ['o2b', 212, 500, two], ['mix1', 440, 404, true], ['o2a', 470, 452, true]]) if (shown) {
+    const p = group(name, 'exhaust');
+    ring(p, x, y, 26); dot(p, 'sensor', x, y, 9);
+    at[name] = [x, y];
+  }
+  {
+    const p = group('battery', 'engine');
+    ring(p, 244, 304, 50);
+    box(p, 'cell', 214, 276, 60, 56, 7);
+    path(p, 'signs', 'M232 318L250 318M241 309L241 327M241 282L241 300');
+    at.battery = [250, 304];
+  }
+  if (parts.computer) {
+    const p = group('computer', 'cabin');
+    ring(p, 474, 267, 40);
+    box(p, 'cell', 452, 244, 44, 46, 6); path(p, 'signs', 'M462 256L486 256M462 267L486 267M462 278L486 278');
+    at.computer = [474, 267];
+  }
+  if (parts.pedal) {
+    const p = group('pedal', 'cabin');
+    box(p, 'airbox', 588, 540, 30, 18, 5);
+    at.pedal = [603, 549];
+  }
+  {
+    const p = group('light', 'cabin');
+    box(p, 'dash', 626, 462, 20, 106, 6); dot(p, 'lamp', 636, 476, 5.5);
+    dot(p, 'wheelrim', 676, 515, 28); path(p, 'rim', 'M676 489L676 541');
+    at.light = [636, 476];
+    const a = group('adapter', 'cabin');
+    box(a, 'plug', 532, 566, 26, 18, 4);
+    at.adapter = [545, 566];
+  }
+  return {g, at, live, part};
+}
+
+// ---- Camera. The drawing fills the window, and the view box decides what part of it is seen.
+
+// Areas of the vehicle, nose-left: [front, back, passenger side, driver's side]
+export const AREAS = {whole: [128, 1316, 214, 686], engine: [122, 506, 222, 678], exhaust: [122, 546, 222, 678], fuel: [820, 1140, 222, 678], cabin: [462, 716, 222, 678], landing: [128, 664, 190, 710]};
+
+export class Camera {
+  constructor(svg){ this.svg = svg; this.now = this.goal = null; this.run = 0; }
+  // Point the camera so an area fills a rectangle on the screen. Resolves when it gets there.
+  aim(area, slot, animate){
+    const [x0, x1, y0, y1] = AREAS[area], [left, top] = turned(x0, y1), [right, bottom] = turned(x1, y0);
+    const scale = Math.max(.05, Math.min(slot.width / (right - left), slot.height / (bottom - top)));
+    const x = left + (right - left) / 2 - (slot.left + slot.width / 2) / scale, y = top + (bottom - top) / 2 - (slot.top + slot.height / 2) / scale;
+    const goal = {x, y, size: 1 / scale}, same = this.goal && ['x', 'y', 'size'].every(k => Math.abs(this.goal[k] - goal[k]) < .001);
+    if (same) return this.done || Promise.resolve();
+    this.goal = goal;
+    const mine = ++this.run, from = this.now;
+    if (!animate || !from) { this.show(goal); return this.done = Promise.resolve(); }
+    return this.done = new Promise(done => {
+      const begun = performance.now();
+      const step = t => {
+        if (mine !== this.run) return done();
+        const p = Math.min(1, Math.max(0, (t - begun) / 550)), e = p < .5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2;
+        this.show({x: from.x + (goal.x - from.x) * e, y: from.y + (goal.y - from.y) * e, size: from.size + (goal.size - from.size) * e});
+        if (p < 1) requestAnimationFrame(step); else done();
+      };
+      requestAnimationFrame(step);
+    });
+  }
+  show(v){ this.now = v; this.svg.setAttribute('viewBox', `${v.x} ${v.y} ${innerWidth * v.size} ${innerHeight * v.size}`); }
+  // Where a point of the vehicle will be on the screen once the camera has arrived
+  spot([x, y]){ const [a, b] = turned(x, y), v = this.goal; return [(a - v.x) / v.size, (b - v.y) / v.size]; }
 }

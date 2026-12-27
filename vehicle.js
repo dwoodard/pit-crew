@@ -46,10 +46,11 @@ export async function lookUp(code, get = fetch){
 }
 
 // Supported reading IDs from the replies to 0100, 0120, ...
-export function supported(replies){
+// mode: 41 for live readings, 46 for self-tests
+export function supported(replies, mode = '41'){
   const ids = new Set();
   for (const l of replies.flatMap(lines)) {
-    const m = l.replace('SEARCHING...', '').match(/^41([02468ACE]0)([0-9A-F]{8})/);
+    const m = l.replace('SEARCHING...', '').match(new RegExp('^' + mode + '([02468ACE]0)([0-9A-F]{8})'));
     if (!m) continue;
     const base = parseInt(m[1], 16), bits = parseInt(m[2], 16);
     for (let i = 0; i < 32; i++) if (bits >>> (31 - i) & 1) ids.add(base + i + 1);
@@ -68,16 +69,22 @@ export function partsFrom(ids){
     catalyst: any(0x3C, 0x3D, 0x3E, 0x3F),
     exhaust: any(0x14, 0x15, 0x24, 0x34, 0x3C),
     fuel: any(0x2F),
+    coolant: any(0x05),
+    egr: any(0x2C, 0x2D),
+    vapor: any(0x2E, 0x32),
+    pedal: any(0x49, 0x4A, 0x5A),
+    computer: any(0x42),
+    sensors: any(0x14, 0x15, 0x24, 0x34),
   };
 }
 
-export async function readSupported(send){
+export async function readSupported(send, ask = '01', mode = '41'){
   const replies = [];
   for (let base = 0; base <= 0xE0; base += 0x20) {
-    replies.push(await send('01' + base.toString(16).toUpperCase().padStart(2, '0')));
-    if (!supported(replies).has(base + 0x20)) break;
+    replies.push(await send(ask + base.toString(16).toUpperCase().padStart(2, '0')));
+    if (!supported(replies, mode).has(base + 0x20)) break;
   }
-  return supported(replies);
+  return supported(replies, mode);
 }
 
 // send(command) returns the adapter's reply. store is localStorage or anything with getItem and setItem.

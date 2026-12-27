@@ -1,292 +1,465 @@
-// The live view: polls the vehicle, updates the drawing, and pops up a card beside each part.
-import {draw, el} from './drawing.js';
-import {READINGS, FAST, decode, parseCodes, parseCatalystTest, explain, partFor} from './readings.js';
-import {demoDevice, SCENES} from './demo.js';
+// One screen that changes with the moment. The vehicle never leaves; the sheet below it carries the detail.
+import {draw, Camera, ALL, el} from './drawing.js';
+import {READINGS, FAST, decode, parseCodes, parseTests, parseSoftware} from './readings.js';
 import {identify, readSupported, partsFrom, choose} from './vehicle.js';
+import {drivingNext, Alerts} from './mode.js';
+import {History, graph} from './history.js';
+import {Recorder, openTrips, sampleAt, length} from './trips.js';
+import {demoDevice, demoTrips, SCENES} from './demo.js';
+import * as say from './views.js';
 
 const $ = id => document.getElementById(id);
 const car = window.adapter;  // set up in index.html: send(command)
-const TITLES = {air: 'Air coming in', throttle: 'Throttle', adapter: 'Adapter', speed: 'Speed', cat2: 'Catalyst 2', cat1: 'Catalyst 1', engine: 'Engine', fuel: 'Fuel', mixture: 'Mixture'};
-const LEFT = ['air', 'throttle', 'adapter', 'speed'];
 const store = {getItem: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, setItem: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }};
-
 // Choices made in the demo are not kept
 const demoStore = {data: {}, getItem: k => demoStore.data[k] ?? null, setItem: (k, v) => { demoStore.data[k] = v; }};
 const memory = () => demo ? demoStore : store;
-let demo = null;
-let state, view, session = 0, open = null;
-const blank = () => ({connected: false, live: false, ids: new Set(), parts: null, vehicle: null, values: {}, volts: null, codes: null, isCan: true, tests: {}});
-state = blank();
+const wide = matchMedia('(min-width:700px)'), still = matchMedia('(prefers-reduced-motion: reduce)');
 
-const text = id => state.values[id]?.text;
-const num = id => state.values[id]?.value;
-const running = () => num('0C') > 0;
-const mix1 = () => text('34') ? '34' : '24';
+let state = say.blank(), session = 0, demo = null;
+let tab = 'now', area = null, alert = null, replay = null;
+let drive = {on: false, since: null}, passenger = false, warned = null, alerts = new Alerts(), watching = false;
+let step = '', opening = false;
+let history = new History(), recorder = null, shelf = null, trips = [];
 
-// What each card says: [main value, small line under it]
-const CARDS = {
-  air: () => [text('10') || text('0F') || text('0B'), text('0F') && text('10') ? text('0F') : ''],
-  throttle: () => [text('11'), text('0B') ? text('0B') + ' in the manifold' : ''],
-  adapter: () => [state.volts && state.volts.toFixed(1) + ' V', !state.volts ? '' : !running() ? 'Engine off' : state.volts >= 13 ? 'Charging' : 'Low while running'],
-  speed: () => [text('0D'), text('1F') ? 'Running ' + text('1F') : ''],
-  engine: () => [text('0C'), [text('04') && text('04') + ' load', text('05')].filter(Boolean).join(', ')],
-  cat1: () => [text('3C') || text('15'), catNote('cat1')],
-  cat2: () => [text('3D') || text('19'), catNote('cat2')],
-  fuel: () => [text('2F') || text('03'), text('2F') ? text('03') || '' : ''],
-  mixture: () => {
-    const a = num(mix1()), b = num('38');
-    if (a === undefined) return [text('06'), text('06') ? 'Fuel trim' : ''];
-    return [((a + (b ?? a)) / 2).toFixed(2) + ' λ', b === undefined ? '' : `Side 1 ${a.toFixed(3)}, side 2 ${b.toFixed(3)}`];
-  },
-};
-const codesAt = part => (state.codes || []).filter(c => partFor(c) === part);
-const share = part => state.tests[part] ? Math.round(state.tests[part].share * 100) : null;
-function catNote(part){
-  const c = codesAt(part);
-  return c.length ? c[0] + ' stored' : share(part) === null ? '' : share(part) + '% of fail limit';
+// ---- Which screen
+
+function view(){
+  if (opening || state.connected && !state.ready) return 'connecting';
+  if (replay) return 'replay';
+  if (state.connected && drive.on && !passenger) return 'driving';
+  if (state.connected && alert) return 'alert';
+  if (tab !== 'now') return tab;
+  return !state.connected ? 'landing' : area ? 'area' : 'now';
 }
-// Why a part needs a look, or '' when it does not
-function problem(part){
-  const c = codesAt(part);
-  if (c.length) return explain(c[0]);
-  if (part === 'engine' && num('05') > 235) return 'The engine is running hot';
-  if (part === 'adapter' && running() && state.volts && state.volts < 12.4) return 'The battery is not charging';
-  if (part === 'fuel' && num('2F') < 10) return 'Fuel is low';
-  if (part === 'mixture' && ['07', '09'].some(i => Math.abs(num(i)) > 10)) return 'The engine is correcting its fuel a lot';
-  if (share(part) >= 70) return TITLES[part] + ' is close to its fail limit';
-  return '';
+const list = () => demo ? demo.trips : trips;
+// The state on show: live, a moment of a trip, or the last trip when nothing is connected
+function shown(){
+  if (replay) return replay.state;
+  if (state.connected) return state;
+  const last = list()[0];
+  return last ? stateAt(last, length(last)) : null;
+}
+function stateAt(trip, t){
+  const s = say.blank(), v = sampleAt(trip, t), later = trip.events.filter(e => e[0] > t).map(e => e[1]);
+  for (const id in v) if (id === 'volts') s.volts = v[id]; else s.values[id] = {value: v[id], text: READINGS[id][3](v[id])};
+  return Object.assign(s, {connected: true, ready: true, parts: trip.parts || ALL, vehicle: {kind: trip.kind || 'unknown', name: trip.name || '', cylinders: trip.cylinders, code: trip.code}, codes: trip.codes.filter(c => !later.includes(c)), tests: trip.tests || {}});
 }
 
-// ---- Drawing and cards
+// ---- Drawing the screen
 
-function redraw(){
-  view = draw($('vehicle'), state.vehicle?.kind || (state.connected ? 'unknown' : 'car'), state.connected ? state.parts : null, state.vehicle?.cylinders);
-  for (const c of document.querySelectorAll('.card')) c.remove();
-  $('leaders').replaceChildren();
-  cards = {};
-  update();
-}
-let cards = {};
-function card(part){
-  if (cards[part]) return cards[part];
-  const b = document.createElement('button');
-  b.className = 'card'; b.dataset.part = part; b.type = 'button';
-  for (const tag of ['span', 'b', 'small']) b.append(document.createElement(tag));
-  b.children[0].textContent = TITLES[part];
-  b.onclick = () => show(open === part ? null : part);
-  const line = el('polyline', {'data-part': part}, $('leaders')), dot = el('circle', {r: 4.5, 'data-part': part}, $('leaders'));
-  $('stage').append(b);
-  return cards[part] = {b, line, dot};
-}
+const camera = new Camera($('vehicle'));
+let scene = {at: {}, live: {}, part: {}}, sceneKey = '', labels = new Map(), lastView = '';
 const put = (e, s) => { if (e.textContent !== s) e.textContent = s; };
 
-function update(){
-  let added = false;
-  const wrong = [];
-  for (const part in CARDS) {
-    if (!view.at[part]) continue;
-    const [value, note] = CARDS[part](), issue = problem(part);
-    if (issue) wrong.push(part);
-    if (!value && !issue) continue;
-    if (!cards[part]) added = true;
-    const {b, line, dot} = card(part);
-    put(b.children[1], value || codesAt(part)[0]); put(b.children[2], issue && !part.startsWith('cat') ? issue : note);
-    for (const e of [b, line, dot]) e.classList.toggle('bad', !!issue);
-    b.setAttribute('aria-expanded', open === part);
+// Makes old look like fresh without replacing what did not change, so focus and scrolling survive
+function morph(old, fresh){
+  const a = [...old.childNodes], b = [...fresh.childNodes];
+  if (a.length !== b.length || a.some((n, i) => n.nodeName !== b[i].nodeName)) return old.replaceChildren(...b);
+  a.forEach((n, i) => {
+    const f = b[i];
+    if (n.nodeType === 3) { if (n.data !== f.data) n.data = f.data; return; }
+    for (const {name, value} of f.attributes) if (n.getAttribute(name) !== value) n.setAttribute(name, value);
+    for (const {name} of [...n.attributes]) if (!f.hasAttribute(name) && !['open', 'width', 'height'].includes(name)) n.removeAttribute(name);
+    morph(n, f);
+  });
+}
+function sheet(html){ const t = document.createElement('template'); t.innerHTML = html; morph($('content'), t.content); }
+
+let queued = false;
+function render(){
+  if (queued) return;
+  queued = true;
+  setTimeout(() => { queued = false; paint(); }, 90);
+}
+function paint(){
+  const v = view(), s = shown(), first = v === 'landing' && !s && !car.known(), body = document.body;
+  const problem = v === 'alert' ? alert : null;
+  const place = v === 'area' ? area : problem ? say.AREA_OF[problem.part] : v === 'codes' && s?.codes?.length ? say.AREA_OF[say.problems(s).find(p => s.codes.includes(p.key))?.part] || 'whole' : first ? 'landing' : 'whole';
+  body.dataset.view = v; body.dataset.place = place;
+  body.classList.toggle('first', first); body.classList.toggle('asleep', !state.connected && !replay && !first);
+
+  // Words
+  put($('name'), v === 'connecting' || !s ? (state.vehicle?.name || '') : s.vehicle?.name || '');
+  $('dot').hidden = !state.connected || !!replay;
+  const [now, look, bad] = replay ? replayHead() : v === 'landing' ? (first ? ['See what your car', 'is telling you.', false] : ['Ready when you are.', '', false])
+    : v === 'connecting' ? ['Waking up your car.', '', false] : v === 'now' && s ? say.headline(s) : ['', '', false];
+  put($('now'), now); put($('look'), look); $('look').classList.toggle('bad', bad); $('look').disabled = !(bad && v === 'now');
+  $('headline').hidden = !now;
+  $('back').hidden = !(v === 'area' || v === 'replay'); body.classList.toggle('demo', !!demo); put($('back'), v === 'replay' ? (replay.trip ? 'Back to trips' : 'Back to codes') : 'Whole car');
+  $('chips').hidden = !(v === 'now' || v === 'area');
+  for (const b of $('chips').children) b.setAttribute('aria-pressed', String(v === 'area' && b.dataset.area === area));
+  $('landing').hidden = v !== 'landing';
+  $('trips').hidden = !list().length;
+  $('nav').hidden = v === 'connecting' || v === 'landing' || v === 'alert';
+  for (const b of $('nav').children) b.setAttribute('aria-current', b.dataset.tab === (replay ? (replay.trip ? 'trips' : 'codes') : tab) ? 'page' : 'false');
+  const n = state.codes?.length || 0; $('badge').hidden = !n; put($('badge'), String(n));
+  $('settings').hidden = !(v === 'area' && area === 'cabin');
+  if (v === 'driving') driving(s);
+  if (v !== 'replay' || lastView !== 'replay') sheet({
+    landing: () => '', driving: () => '', connecting: () => say.connectingSheet(state, step), now: () => say.nowSheet(s, wide.matches), area: () => say.areaSheet(s, area),
+    alert: () => say.alertSheet(s, problem), codes: () => say.codesSheet(s || state, wide.matches), trips: () => say.tripsSheet(list(), !!demo, !shelf || shelf.kept), replay: replaySheet,
+  }[v]());
+  if (v === 'replay' && replay.trip) scrubber();
+  if (v !== lastView) $('content').scrollTop = 0;
+
+  // The vehicle
+  const parts = v === 'connecting' && !state.parts ? null : first ? ALL : s ? s.parts : null, kind = s?.vehicle?.kind || (first || !s ? 'car' : 'unknown');
+  const key = JSON.stringify([kind, parts, s?.vehicle?.cylinders, first]);
+  if (key !== sceneKey) {
+    sceneKey = key; scene = draw($('vehicle'), kind, parts, s?.vehicle?.cylinders);
+    if (first) guide();
   }
-  for (const c of view.g.querySelectorAll('.cat')) c.classList.toggle('bad', !!problem(c.dataset.part));
-  const {live} = view;
-  if (live.fuel && num('2F') !== undefined) { const h = 256 * num('2F') / 100; live.fuel.setAttribute('height', h); live.fuel.setAttribute('y', 322 + 256 - h); }
-  if (live.plate && num('11') !== undefined) live.plate.setAttribute('transform', `rotate(${90 * num('11') / 100} ${live.plateAt})`);
-  const effort = Math.min(1, num('10') !== undefined ? num('10') / 60 : (num('04') || 0) / 100);
-  view.g.style.setProperty('--flow', running() ? 8 + 8 * Math.sqrt(effort) : 6);
-  view.effort = running() ? .25 + effort * 2.5 : 0;
-  headline(wrong);
-  if (added) place();
-  if (open) panel();
+  if (s) lively(s, problem);
+  let slot = $(v === 'driving' && !wide.matches ? 'driveslot' : 'slot').getBoundingClientRect();
+  if (first && wide.matches) slot = new DOMRect(slot.left + 150, slot.top, Math.max(60, slot.width - 170), slot.height);  // room for the instructions
+  if (slot.width < 40 || slot.height < 40) return;
+  const before = camera.goal, moved = camera.aim(place, slot, !still.matches && lastView !== '');
+  const wanted = v === 'now' || v === 'area' || v === 'replay' ? say.labels(s, v, place === 'whole' ? null : place, slot.width > 620 && slot.height > 600)
+    : v === 'alert' || v === 'codes' ? say.labels(s, v, null, false).filter(l => problem ? l.part === problem.part : l.bad)
+    : v === 'landing' && s ? say.labels(s, v, null, false).filter(l => l.bad).map(l => ({...l, label: 'Last time'})) : [];
+  tag(wanted, place !== 'whole');
+  if (camera.goal !== before) {
+    $('overlay').classList.add('moving');
+    const goal = camera.goal;
+    moved.then(() => { if (camera.goal === goal) { settle(slot); $('overlay').classList.remove('moving'); } });
+  } else if (!$('overlay').classList.contains('moving')) settle(slot);
+  charts();
+  lastView = v;
 }
 
-function headline(wrong){
-  const v = num('0D'), light = num('01');
-  put($('now'), !state.connected ? 'Connect to your vehicle.' : num('0C') === undefined ? 'Reading your vehicle…'
-    : !running() ? 'Engine off.' : v > 0 ? `Driving at ${Math.round(v)} mph.` : 'Idling.');
-  const n = wrong.length;
-  put($('look'), !state.connected || num('0C') === undefined ? '' : light ? 'The check-engine light is on.' : n === 1 ? 'One part needs a look.' : n ? n + ' parts need a look.'
-    : state.codes === null ? '' : 'Nothing needs a look.');
-  $('look').classList.toggle('bad', n > 0 || !!light);
+// Values that show in the drawing itself
+function lively(s, problem){
+  const {live, part} = scene, n = id => say.num(s, id);
+  if (live.fuel && n('2F') !== undefined) { const h = 256 * n('2F') / 100; live.fuel.setAttribute('height', h); live.fuel.setAttribute('y', 322 + 256 - h); }
+  if (live.plate && n('11') !== undefined) live.plate.setAttribute('transform', `rotate(${90 * n('11') / 100} ${live.plateAt})`);
+  const effort = Math.min(1, n('10') !== undefined ? n('10') / 60 : (n('04') || 0) / 100), on = say.running(s);
+  scene.g.style.setProperty('--flow', on ? 8 + 8 * Math.sqrt(effort) : 7);
+  scene.effort = on ? .25 + effort * 2.5 : 0;
+  const bad = new Set(say.problems(s).map(p => p.part));
+  for (const name in part) part[name].classList.toggle('bad', bad.has(name));
+  const hit = new Set((s.codes || []).map(c => c.match(/^P03(0[1-9]|1[0-2])$/)?.[1]).filter(Boolean).map(Number));
+  for (const c of $('vehicle').querySelectorAll('.cylinder')) c.classList.toggle('bad', hit.has(+c.dataset.cylinder));
+  part.light?.classList.toggle('lit', !!n('01'));
 }
 
-// Line each card up with its part, then push cards apart where they would overlap
-function place(){
-  const s = $('stage').getBoundingClientRect(), svg = $('vehicle').getBoundingClientRect(), m = view.g.getScreenCTM();
-  if (!m || !s.width) return;
-  const spot = part => { const p = new DOMPoint(...view.at[part]).matrixTransform(m); return [p.x - s.left, p.y - s.top]; };
-  const wide = s.width > 700, gap = wide ? 14 : 8;
-  $('leaders').setAttribute('viewBox', `0 0 ${s.width} ${s.height}`);
+// First visit: the picture shows what to do
+function guide(){
+  const upright = (x, y) => el('g', {class: 'guide', transform: `matrix(0 -1 1 0 ${x} ${y})`}, scene.g);
+  const a = upright(545, 575), b = upright(596, 432);
+  for (const r of [38, 56]) el('circle', {class: 'pulse', r}, a);
+  el('path', {class: 'socket', d: 'M-20 -12L20 -12L15 12L-15 12Z'}, a);
+  for (const x of [-12, -4, 4, 12]) el('circle', {class: 'pin', cx: x, cy: -4, r: 2}, a);
+  for (const x of [-8, 0, 8]) el('circle', {class: 'pin', cx: x, cy: 4, r: 2}, a);
+  el('circle', {class: 'button', r: 26}, b);
+  el('path', {class: 'power', d: 'M0 -13L0 -1M-8 -8A12 12 0 1 0 8 -8'}, b);
+  scene.at.plug = [545, 575]; scene.at.start = [596, 432];
+}
+
+// ---- Labels: create, then line each up with its part and push apart where they would overlap
+
+function tag(wanted, close){
+  const keep = new Set();
+  for (const w of wanted) {
+    if (!scene.at[w.anchor]) continue;
+    keep.add(w.part);
+    let l = labels.get(w.part);
+    if (!l) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.append(document.createElement('span'), document.createElement('b'));
+      l = {b, line: el('polyline', {}, $('leaders')), dot: el('circle', {r: 4}, $('leaders'))};
+      $('labels').append(b); labels.set(w.part, l);
+    }
+    Object.assign(l, w);
+    put(l.b.children[0], w.label); put(l.b.children[1], w.value);
+    l.b.className = 'label ' + w.part + (w.bad ? ' bad' : '') + (close ? ' close' : '');
+    l.b.dataset.area = say.AREA_OF[w.part] || area || '';
+    for (const e of [l.line, l.dot]) e.setAttribute('class', w.part + (w.bad ? ' bad' : ''));
+  }
+  for (const [p, l] of labels) if (!keep.has(p)) { l.b.remove(); l.line.remove(); l.dot.remove(); labels.delete(p); }
+}
+function settle(slot){
+  const place = document.body.dataset.place, edge = [camera.spot([700, 664])[0], camera.spot([700, 236])[0]], roomy = slot.width > 620;
   for (const left of [true, false]) {
-    const list = Object.keys(cards).filter(p => LEFT.includes(p) === left).map(p => ({p, ...cards[p], xy: spot(p)})).sort((a, b) => a.xy[1] - b.xy[1]);
-    let y = 0;
-    for (const c of list) { c.h = c.b.offsetHeight; c.y = Math.max(y, c.xy[1] - c.h / 2); y = c.y + c.h + gap; }
-    let floor = s.height;
-    for (const c of [...list].reverse()) { c.y = Math.max(0, Math.min(c.y, floor - c.h)); floor = c.y - gap; }
-    for (const c of list) {
-      const w = c.b.offsetWidth, away = wide ? Math.min(110, (s.width - svg.width) / 2 - w - 8) : 0;
-      const x = wide ? (left ? svg.left - s.left - away - w : svg.right - s.left + away) : left ? 0 : s.width - w;
-      c.b.style.transform = `translate(${x}px,${c.y}px)`;
-      const edge = left ? x + w : x, turn = left ? edge + (wide ? away * .55 : 4) : edge - (wide ? away * .55 : 4);
-      c.line.setAttribute('points', `${edge},${c.y + c.h / 2} ${turn},${c.xy[1]} ${c.xy}`);
-      c.dot.setAttribute('cx', c.xy[0]); c.dot.setAttribute('cy', c.xy[1]);
+    const set = [...labels.values()].filter(l => l.left === left);
+    for (const l of set) { l.xy = camera.spot(scene.at[l.anchor]); l.h = l.b.offsetHeight; l.w = l.b.offsetWidth; }
+    set.sort((a, b) => a.xy[1] - b.xy[1]);
+    const gap = set.length > 7 ? 4 : 8, top = slot.top + 2, bottom = slot.bottom - 2;
+    let y = top;
+    for (const l of set) { l.y = Math.max(y, l.xy[1] - l.h / 2); y = l.y + l.h + gap; }
+    let floor = bottom;
+    for (const l of [...set].reverse()) { l.y = Math.min(l.y, floor - l.h); floor = l.y - gap; }
+    for (const l of set) {
+      const x = left ? Math.max(slot.left + 12, roomy ? Math.min(edge[0], slot.left + slot.width * .3) - 60 - l.w : 0) : Math.min(slot.right - 12 - l.w, roomy ? Math.max(edge[1], slot.right - slot.width * .3) + 60 : Infinity);
+      l.b.style.transform = `translate(${x}px,${l.y}px)`;
+      const from = left ? x + l.w + (place === 'whole' ? 2 : 0) : x - (place === 'whole' ? 6 : 0), mid = l.y + l.h / 2;
+      const inside = l.xy[0] > x - 4 && l.xy[0] < x + l.w + 4;
+      l.line.setAttribute('points', inside ? `${l.xy[0]},${l.xy[1] < mid ? l.y : l.y + l.h} ${l.xy}` : `${from},${mid} ${l.xy}`);
+      l.dot.setAttribute('cx', l.xy[0]); l.dot.setAttribute('cy', l.xy[1]);
+    }
+  }
+  if (!scene.at.plug || $('step1').hidden) return;
+  // The two instructions, beside the plug and the start button
+  const [px, py] = camera.spot(scene.at.plug), [sx, sy] = camera.spot(scene.at.start), a = $('step1'), b = $('step2'), r = 60 / camera.goal.size;
+  const side = px - r - a.offsetWidth - 8 > slot.left - 150 && wide.matches;
+  a.style.transform = side ? `translate(${px - r - a.offsetWidth - 8}px,${py - a.offsetHeight / 2}px)` : `translate(${slot.left + 10}px,${py + r + 4}px)`;
+  b.style.transform = side ? `translate(${sx + r * .5 + 12}px,${sy - b.offsetHeight / 2}px)` : `translate(${slot.right - 10 - b.offsetWidth}px,${py + r + 4}px)`;
+}
+
+// ---- Graphs
+
+function charts(){
+  const ink = getComputedStyle(document.body).getPropertyValue('--ink').trim(), air = getComputedStyle(document.body).getPropertyValue('--air').trim(), now = Date.now();
+  for (const c of $('content').querySelectorAll('canvas')) {
+    if (c.dataset.id) {
+      const points = history.get(c.dataset.id), from = Math.max(now - 300000, Math.min(now - 20000, points[0]?.[0] ?? now)), s = Math.round((now - from) / 1000);
+      graph(c, points, from, now, {color: ink, floor: 200});
+      put(c.nextElementSibling, s < 90 ? s + ' s ago' : Math.round(s / 60) + ' min ago');
+    }
+    else if (c.dataset.spark) { const t = list().find(t => t.id === c.dataset.spark); if (t) graph(c, t.samples.map(s => [s[0], s[2] || 0]), 0, length(t) || 1, {color: air, floor: 20, zero: true, gap: 30}); }
+    else if (c.dataset.trip && replay?.trip) {
+      const i = +c.dataset.trip;
+      graph(c, replay.trip.samples.filter(s => s[i] !== null).map(s => [s[0], s[i]]), 0, length(replay.trip) || 1, {color: i === 2 ? air : ink, floor: 20, zero: true, gap: 30, mark: replay.t});
     }
   }
 }
 
-// ---- Detail panel
+// ---- Driving
 
-const node = (tag, cls, s) => { const e = document.createElement(tag); if (cls) e.className = cls; if (s !== undefined) e.textContent = s; return e; };
-function show(part){
-  open = part; document.body.classList.toggle('open', !!part);
-  $('panel').hidden = !part;
-  update(); place();
-  if (part) $('close').focus({preventScroll: true});
+function driving(s){
+  put($('mph'), String(Math.round(say.num(s, '0D') || 0)));
+  put($('rpm'), (say.text(s, '0C') || '').replace(' rpm', '')); put($('cool'), (say.text(s, '05') || '').replace(' °F', '°')); put($('volt'), s.volts ? s.volts.toFixed(1) : '');
+  for (const id of ['rpm', 'cool', 'volt']) $(id).parentElement.hidden = !$(id).textContent;
+  const found = say.problems(s), show = warned && Date.now() < warned.until && found.find(p => p.key === warned.key);
+  $('warning').hidden = !show; $('calm').hidden = !!show;
+  if (show) { put($('warntitle'), show.title); put($('warndo'), show.driving); }
+  const fresh = warned && found.find(p => p.key === warned.key);
+  put($('calmtitle'), fresh ? fresh.title : 'Nothing new'); $('calmtitle').classList.toggle('bad', !!fresh);
+  put($('calmnote'), fresh ? 'Details wait until you park.' : found.length ? found.length === 1 ? found[0].title : found.length + ' known problems' : '');
 }
-let shown = '';
-function panel(){
-  const issue = problem(open), codes = codesAt(open), isCat = open.startsWith('cat');
-  const rows = Object.keys(READINGS).filter(i => READINGS[i][1] === open && state.values[i]).map(i => [READINGS[i][0], text(i)]);
-  if (open === 'adapter' && state.volts) rows.unshift(['Adapter voltage', state.volts.toFixed(1) + ' V']);
-  const key = JSON.stringify([open, issue, codes, rows, state.tests]);
-  if (key === shown) return;
-  shown = key;
-  const out = [];
-  if (codes.length) out.push(node('p', 'codes', codes.join(', ') + (num('01') ? ' stored. Light is on.' : ' stored. Light is off.')));
-  out.push(node('h2', '', issue || TITLES[open]));
-  if (isCat && codes.length) out.push(node('p', 'dim', `This part cleans exhaust from ${state.parts.banks === 2 ? 'half of the engine' : 'the engine'}. When the vehicle tested it, the result was too low, so it saved this code.`));
-  if (isCat && (state.tests.cat1 || state.tests.cat2)) {
-    out.push(node('h3', '', 'Last self-test'));
-    for (const c of ['cat2', 'cat1']) if (state.tests[c]) {
-      const b = node('div', 'bar' + (share(c) >= 70 ? ' bad' : ''));
-      const fill = node('i'); fill.style.width = Math.min(100, share(c)) + '%';
-      const track = node('div', 'track'); track.append(fill);
-      b.append(node('span', '', TITLES[c]), node('b', '', share(c) + '%'), track); out.push(b);
-    }
-    out.push(node('p', 'dim', '100% is the vehicle’s own fail limit.'));
-  }
-  if (rows.length) {
-    out.push(node('h3', '', 'Right now'));
-    const t = node('dl'); for (const [a, b] of rows) t.append(node('dt', '', a), node('dd', '', b)); out.push(t);
-  }
-  if (isCat && codes.length) {
-    out.push(node('h3', '', 'Check in this order'));
-    const o = node('ol');
-    for (const [a, b] of [['Exhaust leak', 'Listen near the engine on a cold start.'], ['Oxygen sensor after it', 'It should hold steady once the engine is warm.'], ['The catalyst itself', 'The costliest fix, so rule out the others first.']]) {
-      const l = node('li'); l.append(node('b', '', a), node('span', 'dim', b)); o.append(l);
-    }
-    out.push(o);
-  }
-  $('detail').replaceChildren(...out);
+
+// ---- Replay
+
+function replayHead(){
+  if (!replay.trip) return [state.snapshot.code + ' was saved here.', say.snapshotHead(replay.state), true];
+  const event = replay.trip.events.find(e => Math.abs(e[0] - replay.t) < 8);
+  return [event ? event[1] + ' was saved here.' : `${Math.round(say.num(replay.state, '0D') || 0)} mph`, event ? '' : say.clock(replay.t) + ' after start', false];
 }
+function replaySheet(){
+  if (!replay.trip) return say.snapshotSheet(replay.state);
+  const end = length(replay.trip) || 1, row = (i, name) => `<div class="chart trace"><span>${name}</span><b data-now="${i}"></b><canvas data-trip="${i}"></canvas></div>`;
+  return `<h2 class="title">${say.tripName(replay.trip)} ${replay.trip.example ? '<small>Example data</small>' : ''}</h2>${row(2, 'Speed')}${row(1, 'Engine speed')}${row(3, 'Load')}
+<div class="scrub">${replay.trip.events.map(e => `<button class="event" data-to="${e[0]}" style="left:${e[0] / end * 100}%" aria-label="Go to ${e[1]}">${e[1]}</button>`).join('')}<input type="range" id="scrub" aria-label="Time in the trip" min="0" max="${end}" step="1"></div>
+<div class="play"><button data-skip="-10">−10 s</button><button id="play" class="main" data-do="play">Play</button><button data-skip="10">+10 s</button></div>`;
+}
+function scrubber(){
+  const r = $('scrub');
+  if (document.activeElement !== r || replay.playing) r.value = replay.t;
+  r.setAttribute('aria-valuetext', say.clock(replay.t));
+  put($('play'), replay.playing ? 'Pause' : 'Play');
+  for (const b of $('content').querySelectorAll('[data-now]')) put(b, say.text(replay.state, {1: '0C', 2: '0D', 3: '04'}[b.dataset.now]) || '');
+}
+function seek(t){ replay.t = Math.max(0, Math.min(length(replay.trip), t)); replay.state = stateAt(replay.trip, replay.t); render(); }
+function openTrip(id){
+  const trip = list().find(t => t.id === id);
+  if (!trip) return;
+  replay = {trip, t: trip.events[0]?.[0] ?? Math.round(length(trip) * .3), playing: false};
+  seek(replay.t);
+}
+function openSnapshot(){
+  const s = say.blank(), saved = state.snapshot;
+  replay = {trip: null, state: Object.assign(s, {connected: true, ready: true, parts: state.parts, vehicle: state.vehicle, codes: [saved.code], values: saved.values})};
+  render();
+}
+let playedAt = 0;
+setInterval(() => {
+  const now = Date.now(), dt = (now - playedAt) / 1000; playedAt = now;
+  if (!replay?.playing) return;
+  seek(replay.t + dt * 20);  // 20 times real speed
+  if (replay.t >= length(replay.trip)) replay.playing = false;
+}, 150);
 
 // ---- Talking to the vehicle
 
-async function readCodes(){
-  const reply = await car.send('03');
-  const proto = (await car.send('ATDPN')).replace(/^A/, '');
-  state.isCan = /^[6-9ABC]$/.test(proto);
-  state.codes = parseCodes(reply, state.isCan) ?? state.codes;
-  if (state.isCan && state.parts?.catalyst) for (const [part, id] of [['cat1', '0621'], ['cat2', '0622']]) {
-    if (part === 'cat2' && state.parts.banks < 2) continue;
-    const t = parseCatalystTest(await car.send(id));
-    if (t) state.tests[part] = t;
-  }
+const has = id => state.ids.has(parseInt(id, 16));
+async function read(id, s){
+  s.got++;
+  if (id === 'ATRV') { const v = parseFloat(await car.send('ATRV')); if (v > 0) s.volts = v; return; }
+  const reply = await car.send('01' + id), got = decode(id, reply);
+  if (!got) return;
+  s.values[id] = got;
+  if (id === '01') { const seen = reply.replace(/\s/g, '').slice(4, 6); if (s.lamp && s.lamp !== seen) s.recheck = true; s.lamp = seen; }
+  if (s === state) history.add(id, got.value, Date.now());
 }
-async function read(id){
-  if (id === 'ATRV') { const v = parseFloat(await car.send('ATRV')); if (v > 0) state.volts = v; return; }
-  const got = decode(id, await car.send('01' + id));
-  if (got) state.values[id] = got;
+async function readCodes(s){
+  s.isCan = /^[6-9ABC]$/.test((await car.send('ATDPN')).replace(/^A/, ''));
+  s.codes = parseCodes(await car.send('03'), s.isCan) ?? s.codes;
+  s.pending = parseCodes(await car.send('07'), s.isCan, '47') ?? s.pending;
+  s.permanent = parseCodes(await car.send('0A'), s.isCan, '4A') ?? s.permanent;
 }
-async function poll(mine){
-  const fast = FAST.filter(i => state.ids.has(parseInt(i, 16)));
-  const slow = ['ATRV', ...Object.keys(READINGS).filter(i => !FAST.includes(i) && state.ids.has(parseInt(i, 16)))];
-  let n = 0, codesAt = Date.now();
-  while (mine === session && state.live) {
-    // The first pass reads everything once, so the cards fill in quickly
-    for (const id of [...fast, ...(n < slow.length ? slow.slice(n, n + 6) : [slow[n % slow.length], slow[(n + 1) % slow.length]])]) {
-      if (mine !== session || !state.live) return;
-      await read(id); update();
+const TESTS = [0x02, 0x06, 0x21, 0x22, 0x31, 0x32, 0x39, 0x3A, 0x3B, 0x3C, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9];
+async function readTests(s){
+  if (!s.isCan) return;
+  s.monitors ||= await readSupported(car.send, '06', '46');
+  for (const m of TESTS) if (s.monitors.has(m) && s === state) s.tests[m] = parseTests(await car.send('06' + m.toString(16).toUpperCase().padStart(2, '0')));
+}
+// What the car recorded at the moment it saved a code
+async function readSnapshot(s){
+  s.snapshot = null;
+  if (!s.codes?.length) return;
+  const [code] = parseCodes((await car.send('020200')).replace(/42 ?02 ?00/, '43'), false) || [];
+  if (!code) return;
+  const values = {};
+  for (const id of ['0D', '0C', '04', '05', '0B', '10', '11', '0E', '0F', '1F', '06', '07', '08', '09']) if (has(id) && s === state) { const v = decode(id, await car.send('02' + id + '00'), true); if (v) values[id] = v; }
+  if (Object.keys(values).length) s.snapshot = {code, values};
+}
+
+// Runs after every reading
+function watch(){
+  const now = Date.now(), was = drive.on;
+  drive = drivingNext(drive, say.num(state, '0D'), now);
+  if (drive.on && !was) { replay = null; area = null; tab = 'now'; passenger = false; warned = null; }
+  if (!drive.on && was) { passenger = false; if (warned) { alert = say.problems(state).find(p => p.key === warned.key) || alert; warned = null; } }
+  if (watching) {
+    const found = say.problems(state);
+    for (const key of alerts.fresh(found.map(p => p.key), now)) {
+      if (drive.on && !passenger) warned = {key, until: now + 20000};
+      else alert = found.find(p => p.key === key);
     }
-    n += n < slow.length ? 6 : 2;
-    if (Date.now() - codesAt > 60000) { await readCodes(); codesAt = Date.now(); }
+    if (alert) alert = found.find(p => p.key === alert.key) || null;
+  }
+  if (recorder && state.vehicle) recorder.tick(f => f === 'volts' ? state.volts : say.num(state, f), {code: state.vehicle.code, name: state.vehicle.name, kind: state.vehicle.kind, codes: state.codes, parts: state.parts, tests: state.tests}, now);
+  render();
+}
+
+async function poll(mine){
+  const s = state, fast = FAST.filter(has), slow = ['ATRV', ...Object.keys(READINGS).filter(i => !FAST.includes(i) && has(i))];
+  const go = () => mine === session && s === state;
+  let n = 0, tested = Date.now();
+  if (!s.ready) {
+    for (const id of [...fast, ...slow]) { await read(id, s); if (!go()) return; render(); }
+    s.ready = true; watch();
+    await readTests(s); if (!go()) return;
+    await readSnapshot(s); if (!go()) return;
+    s.software = parseSoftware(await car.send('0904'));
+    const v = await identify(car.send, memory(), demo ? async () => demo.demo.vehicle : undefined, s.ids);
+    if (s !== state) return;
+    s.vehicle = v; kinds();
+    alerts.accept(say.problems(s).map(p => p.key)); watching = true;
+    watch();
+  }
+  while (go()) {
+    for (const id of [...fast, slow[n % slow.length], slow[(n + 1) % slow.length]]) { await read(id, s); if (!go()) return; watch(); }
+    n += 2;
+    if (s.recheck || Date.now() - tested > 300000) { s.recheck = false; tested = Date.now(); await readCodes(s); await readTests(s); await readSnapshot(s); if (!go()) return; watch(); }
   }
 }
 function setLive(on){
-  state.live = on; put($('live'), on ? 'Pause' : 'Resume');
-  if (on) { const mine = ++session; poll(mine).catch(e => { if (mine === session) { setLive(false); car.fail(e); } }); }
+  put($('live'), on ? 'Pause' : 'Resume');
+  const mine = ++session;
+  if (on) poll(mine).catch(e => { if (mine === session) { setLive(false); car.fail(e); } });
+  $('live').dataset.on = on ? '1' : '';
 }
 async function start(){
   session++;
-  const s = state = blank();
-  s.connected = true; redraw();
+  const s = state = say.blank();
+  s.connected = true; history = new History(); alerts = new Alerts(); watching = false;
+  tab = 'now'; area = alert = replay = warned = null; drive = {on: false, since: null}; passenger = false;
+  recorder = demo ? null : new Recorder(t => shelf?.save(t).then(refresh), trips[0] || null);
+  awake(); render();
   try {
     s.ids = await readSupported(car.send);
     if (state !== s) return;
-    s.parts = partsFrom(s.ids); redraw();
-    await readCodes();
-    if (state !== s) return;
-    setLive(true);
-    const v = await identify(car.send, memory(), demo ? async () => demo.demo.vehicle : undefined, s.ids);
-    if (state !== s) return;
-    s.vehicle = v; naming(); redraw();
+    s.parts = partsFrom(s.ids); render();
+    await readCodes(s);
+    if (state === s) setLive(true);
   } catch (e) { if (state === s) car.fail(e); }  // a reply that fails after a disconnect does not matter
 }
-function naming(){
-  const v = state.vehicle;
-  put($('name'), v ? v.name || 'Vehicle not recognized' : '');
-  $('kind').hidden = !v;
-  if (v) $('kind').value = ['car', 'suv', 'van', 'pickup'].includes(v.kind) ? v.kind : 'unknown';
-}
-$('kind').onchange = () => {
-  choose(memory(), state.vehicle.code, $('kind').value);
-  state.vehicle = {...state.vehicle, kind: $('kind').value}; redraw();
-};
-$('live').onclick = () => setLive(!state.live);
-$('codes').onclick = async () => {
-  try {
-    await readCodes(); update();
-    car.say(state.codes === null ? 'Could not read codes. Check the log.' : state.codes.length ? 'Stored: ' + state.codes.join(', ') : 'No stored codes.');
-  } catch (e) { car.fail(e); }
-};
-$('close').onclick = () => { const back = cards[open]?.b; show(null); back?.focus(); };
-addEventListener('keydown', e => { if (e.key === 'Escape' && open) $('close').click(); });
+const refresh = async () => { trips = await shelf.all(); render(); };
 
 car.onConnect = start;
 car.onDisconnect = () => {
-  session++; state = blank(); open = null; document.body.classList.remove('open'); $('panel').hidden = true;
-  put($('live'), 'Pause'); naming(); redraw();
+  session++; recorder?.close(); recorder = null; watching = false;
+  state = say.blank(); area = alert = replay = warned = null; tab = 'now'; drive = {on: false, since: null};
+  put($('live'), 'Pause'); render();
 };
+car.onStep = s => { step = s; render(); };
+car.onOpening = on => { opening = on; if (!on) step = ''; render(); };
+addEventListener('pagehide', () => recorder?.close());
+
+// Keep the screen on while connected, where the browser allows it
+let lock = null;
+async function awake(){ try { if (state.connected && document.visibilityState === 'visible') lock = await navigator.wakeLock?.request('screen'); } catch (e) { lock = null; } }
+document.addEventListener('visibilitychange', awake);
+
+// ---- Taps
+
+function kinds(){ const k = state.vehicle?.kind; $('kind').value = ['car', 'suv', 'van', 'pickup'].includes(k) ? k : 'unknown'; }
+$('kind').onchange = () => {
+  if (!state.vehicle) return;
+  choose(memory(), state.vehicle.code, $('kind').value);
+  state.vehicle = {...state.vehicle, kind: $('kind').value}; render();
+};
+$('live').onclick = () => setLive(!$('live').dataset.on);
+$('codes').onclick = readAgain;
+async function readAgain(){
+  const s = state;
+  if (!s.connected) return car.say('Connect to your car first.');
+  try { await readCodes(s); await readTests(s); car.say(s.codes === null ? 'Could not read codes. Check the log.' : 'Codes read.'); setTimeout(() => car.say(''), 3000); render(); }
+  catch (e) { car.fail(e); }
+}
+const go = {
+  gotit: () => { alert = null; }, snapshot: openSnapshot, read: readAgain,
+  play: () => { if (replay.t >= length(replay.trip)) seek(0); replay.playing = !replay.playing; playedAt = Date.now(); },
+};
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button,[data-area]');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.do) go[d.do]();
+  else if (d.trip) openTrip(d.trip);
+  else if (d.delete) { if (!confirm('Delete this trip from this device?')) return; await shelf.remove(d.delete); return refresh(); }
+  else if (d.skip) seek(replay.t + +d.skip);
+  else if (d.to) seek(+d.to);
+  else if (d.tab) { replay = null; area = null; tab = d.tab; }
+  else if (d.area && ['now', 'area', 'codes'].includes(view()) && state.connected) { tab = 'now'; area = d.area === area && b.closest('#chips') ? null : d.area; }
+  else return;
+  render();
+});
+$('content').addEventListener('input', e => { if (e.target.id === 'scrub') { replay.playing = false; seek(+e.target.value); } });
+$('back').onclick = () => { if (replay) { tab = replay.trip ? 'trips' : 'codes'; replay = null; } else area = null; render(); };
+$('look').onclick = () => { area = say.AREA_OF[say.problems(state)[0]?.part] || null; render(); };
+$('passenger').onclick = () => { passenger = true; render(); };
+$('trips').onclick = () => { tab = 'trips'; render(); };
+for (const id of ['tools', 'tools2']) $(id).onclick = () => $('toolbox').showModal();
+$('closetools').onclick = () => $('toolbox').close();
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('toolbox').open && !$('back').hidden) $('back').click(); });
 
 // ---- Demo: a simulated adapter that goes through the same connection code
 for (const k in SCENES) $('scene').append(new Option(SCENES[k].label, k));
-async function startDemo(scene){
+async function startDemo(name){
   if (demo) car.leave();
   demoStore.data = {};
-  demo = demoDevice(scene); $('scene').value = scene; $('demobar').hidden = false;
+  demo = demoDevice(name); demo.trips = demoTrips(); $('scene').value = name; $('demobar').hidden = false;
   await car.open(demo);
 }
-$('demo').onclick = () => startDemo('idle');
+$('demo').onclick = () => startDemo('drive');
 $('scene').onchange = () => startDemo($('scene').value);
 $('drop').onclick = () => demo.drop();
-$('leave').onclick = () => { car.leave(); demo = null; $('demobar').hidden = true; };
+$('leave').onclick = () => { car.leave(); demo = null; $('demobar').hidden = true; render(); };
 
 // Air and exhaust move faster as the engine works harder
 let offset = 0, last = 0;
-const still = matchMedia('(prefers-reduced-motion: reduce)');
 function frame(t){
   const dt = Math.min(50, t - last); last = t;
-  if (view.effort && state.live && !still.matches) { offset -= dt * .06 * view.effort; view.g.style.setProperty('--shift', offset.toFixed(1)); }
+  if (scene.effort && !still.matches && document.body.dataset.view !== 'landing') { offset -= dt * .06 * scene.effort; scene.g.style.setProperty('--shift', offset.toFixed(1)); }
   requestAnimationFrame(frame);
 }
-redraw();
 requestAnimationFrame(frame);
-new ResizeObserver(place).observe($('stage'));
+addEventListener('resize', () => { lastView = ''; render(); });
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', render);
+
+openTrips().then(async s => { shelf = s; trips = await s.all(); if (recorder && !recorder.trip) recorder.last = trips[0] || null; render(); });
+paint();
 const asked = new URLSearchParams(location.search).get('demo');
-if (asked !== null) startDemo(SCENES[asked] ? asked : 'idle');
+if (asked !== null) startDemo(SCENES[asked] ? asked : 'drive');
