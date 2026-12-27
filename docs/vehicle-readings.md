@@ -102,7 +102,20 @@ The snapshot also holds 2C, 2D, 2E, 2F, 33, 42, 43, 44, 45, 47, 49, 4A and 4C, w
 
 Ignition cycles: 20,032.
 
+## Self-test results (mode 06)
+
+Read 2026-12-27 at 14:05. Every test with limits passed. The ones that matter for P0430:
+
+| Test | Bank 1 | Bank 2 | Limit |
+|---|---|---|---|
+| Catalyst (21/22, test A1) | 0 | 2280 | 3000 at most |
+| Rear oxygen sensor (02/06, test 9E) | 107 | 59 | 50 at least |
+| Rear oxygen sensor (02/06, test 9D) | 46 | 43 | 442 / 420 at most |
+
+Bank 2 passes both, but sits much closer to the limit than bank 1. What test 9E measures is
+Acura-specific and not confirmed. Misfire counts: 6 on cylinder 1 (test 0B), 0 on the rest.
+Run `just scan` for the full list.
+
 ## Not read yet
 
-- Mode 06, self-test results with their limits. The server allows it after a restart.
 - Acura-specific readings, such as transmission temperature. Support is unknown.
