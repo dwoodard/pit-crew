@@ -24,3 +24,7 @@ scan:
 # Run the tests
 test:
     node --test tests/*.test.mjs
+
+# Sum up the session: connection, latest readings, errors and recent traffic
+status:
+    @curl -sS http://localhost:{{port}}/__status

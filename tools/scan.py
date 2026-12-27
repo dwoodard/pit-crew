@@ -7,7 +7,7 @@ import sys
 import urllib.error
 import urllib.request
 
-PORT = sys.argv[1]
+PORT = None
 
 
 def ask(command):
@@ -26,6 +26,28 @@ def replies(text, head):
         if line.startswith(head) and re.fullmatch(r'[0-9A-F]+', line):
             out.append(bytes.fromhex(line[len(head):len(line) // 2 * 2]))
     return out
+
+
+def message(text):
+    """One long reply as hex, joined from the adapter's numbered lines."""
+    parts = [re.sub(r'\s', '', p) for p in re.split(r'[\r\n]+', text)]
+    body = ''.join(p[2:] for p in parts if re.match(r'[0-9A-F]:', p))
+    size = next((int(p, 16) for p in parts if re.fullmatch(r'[0-9A-F]{3}', p)), None)
+    return body[:size * 2] if body and size else next((p for p in parts if p.startswith('46')), '')
+
+
+def self_tests():
+    """Rows of (monitor, test, unit code, value, low limit, high limit) from mode 06."""
+    rows = []
+    for monitor in supported(6):
+        text = message(ask(f'06{monitor:02X}'))
+        if not re.fullmatch(r'46([0-9A-F]{2})+', text):
+            continue
+        d = bytes.fromhex(text[2:])
+        for i in range(0, len(d) - 8, 9):
+            x = d[i:i + 9]
+            rows.append((x[0], x[1], x[2], word(x[3:]), word(x[5:]), word(x[7:])))
+    return rows
 
 
 def supported(mode):
@@ -123,6 +145,16 @@ INFO = {0x02: 'VIN', 0x04: 'Calibration ID', 0x06: 'Calibration check number', 0
         0x0A: 'Control module name', 0x0B: 'Self-test counters'}
 
 
+MONITORS = {0x01: 'Oxygen sensor, bank 1 sensor 1', 0x02: 'Oxygen sensor, bank 1 sensor 2', 0x05: 'Oxygen sensor, bank 2 sensor 1',
+            0x06: 'Oxygen sensor, bank 2 sensor 2', 0x21: 'Catalyst, bank 1', 0x22: 'Catalyst, bank 2', 0x31: 'EGR, bank 1', 0x32: 'EGR, bank 2',
+            0x35: 'Valve timing, bank 1', 0x36: 'Valve timing, bank 2', 0x39: 'Fuel vapor leak, cap off', 0x3A: 'Fuel vapor leak, large',
+            0x3B: 'Fuel vapor leak, small', 0x3C: 'Fuel vapor leak, very small', 0x3D: 'Vapor purge flow',
+            0x41: 'Oxygen sensor heater, bank 1 sensor 1', 0x42: 'Oxygen sensor heater, bank 1 sensor 2',
+            0x45: 'Oxygen sensor heater, bank 2 sensor 1', 0x46: 'Oxygen sensor heater, bank 2 sensor 2',
+            0x81: 'Fuel system, bank 1', 0x82: 'Fuel system, bank 2', 0xA1: 'Misfire, all cylinders',
+            **{0xA2 + i: f'Misfire, cylinder {i + 1}' for i in range(8)}}
+
+
 def main():
     print('Protocol:', ask('ATDP').strip(), '\n\nLive readings')
     pids = supported(1)
@@ -138,9 +170,15 @@ def main():
     print(f'  {len(pids)} readings\n\nCar information available (not read)')
     for pid in supported(9):
         print(f'  {pid:02X}  {INFO.get(pid, "Not decoded")}')
+    print('\nSelf-test results (raw numbers; unit codes of 80 and up can be negative)')
+    for monitor, test, unit, value, low, high in self_tests():
+        verdict = 'check by hand' if unit >= 0x80 else 'pass' if low <= value <= high else 'FAIL'
+        print(f'  {monitor:02X}  {MONITORS.get(monitor, "Not decoded"):<40} test {test:02X} unit {unit:02X}  value {value}  limits {low} to {high}  {verdict}')
     print('\nTrouble codes, raw replies')
     for command, name in (('03', 'Stored'), ('07', 'Pending'), ('0A', 'Permanent')):
         print(f'  {name}: {ask(command)!r}')
 
 
-main()
+if __name__ == '__main__':
+    PORT = sys.argv[1]
+    main()
