@@ -17,7 +17,7 @@ pre{background:#000;padding:10px;height:45vh;overflow:auto;white-space:pre-wrap;
 </style>
 </head>
 <body>
-<h2>Pit Crew <small>v6</small></h2>
+<h2>Pit Crew <small>v7</small></h2>
 <button id="connect">Connect</button>
 <div class="g">
 <div><b id="rpm">--</b>RPM</div>
@@ -132,6 +132,7 @@ $('live').onclick = () => {
 $('codes').onclick = async () => {
   try {
     const r = await send('03');
+    await checkProtocol();
     const c = parseCodes(r, can);
     $('result').textContent = c.length ? 'Codes: ' + c.join(', ')
       : /43|NO ?DATA/.test(r) ? 'No stored codes reported' : 'Could not read codes. Check the log.';
@@ -141,6 +142,9 @@ $('send').onclick = () => { const c = $('cmd').value.trim(); if (c) send(c).catc
 
 async function init(){
   for (const c of ['ATZ', 'ATE0', 'ATL0', 'ATH0', 'ATSP0', '0100']) await send(c);
+}
+// Ask after the car has answered: before that the protocol is unknown (A0)
+async function checkProtocol(){
   const n = (await send('ATDPN')).replace(/^A/, '');
   can = /^[6-9ABC]$/.test(n);
 }
