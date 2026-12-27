@@ -29,7 +29,9 @@ test('maps the database body types', () => {
     ['', '', 'unknown'], ['Truck-Tractor', 'TRUCK', 'unknown']]) assert.equal(kindFrom(body, type), kind, body);
 });
 test('finds the parts this vehicle reports', () => {
-  assert.deepEqual(partsFrom(supported(V6)), {engine: true, air: true, throttle: true, banks: 2, catalyst: true, exhaust: true, fuel: true});
+  const v6 = partsFrom(supported(V6));
+  assert.equal(v6.banks, 2);
+  for (const part of ['engine', 'air', 'throttle', 'catalyst', 'exhaust', 'fuel', 'coolant', 'egr', 'vapor', 'pedal', 'computer', 'sensors']) assert.equal(v6[part], true, part);
   const four = partsFrom(supported(FOUR));
   assert.equal(four.banks, 1); assert.equal(four.fuel, true); assert.equal(four.catalyst, false);
   assert.equal(partsFrom(supported(['NO DATA'])).engine, false);

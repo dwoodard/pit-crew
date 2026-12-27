@@ -3,11 +3,29 @@
 
 // What a real car answered at idle on 2026-12-27. The VIN is made up.
 export const RECORDED = {
+  // The snapshot the car saved when it set P0430
+  "020000": "42 00 00 7F BF 80 03",
+  "020200": "42 02 00 04 30",
+  "020400": "42 04 00 C4",
+  "020500": "42 05 00 7E",
+  "020600": "42 06 00 7E",
+  "020700": "42 07 00 7F",
+  "020800": "42 08 00 83",
+  "020900": "42 09 00 83",
+  "020B00": "42 0B 00 42",
+  "020C00": "42 0C 00 13 74",
+  "020D00": "42 0D 00 4A",
+  "020E00": "42 0E 00 7C",
+  "020F00": "42 0F 00 6C",
+  "021000": "42 10 00 08 96",
+  "021100": "42 11 00 37",
+  "021F00": "42 1F 00 02 47",
   "ATZ": "ELM327 v2.2",
   "ATE0": "ATE0\rOK",
   "ATL0": "OK",
   "ATH0": "OK",
   "ATSP0": "OK",
+  "0904": "013 \r0: 49 04 01 33 37 38 \r1: 30 35 2D 52 4B 32 2D \r2: 41 39 36 30 00 00 55",
   "0100": "41 00 BF BF A8 93",
   "010C": "41 0C 0A F4",
   "010D": "41 0D 00",
@@ -115,13 +133,17 @@ export const SCENES = {
   off: {label: 'Engine off', vehicle: V6, state: () => ({mph: 0, load: 0, rpm: 0}), replies: {ATRV: '12.5V'}},
   faults: {label: 'Several faults', vehicle: V6, state: driving, replies: {
     '0101': '41 01 83 07 E5 00', '0105': '41 05 9F', '03': '43 03 03 01 01 71 04 55', '012F': '41 2F 12', '0107': '41 07 92', ATRV: '12.0V'}},
+  misfire: {label: 'A misfire starts while driving', vehicle: V6, state: driving, replies: t => t < 16 ? {} : {
+    '0101': '41 01 82 07 E5 00', '03': '43 02 04 30 03 01', '06A2': '013 \r0: 46 A2 0B 24 00 2E \r1: 00 00 FF FF A2 0C 24 \r2: 00 5F 00 00 FF FF 55'}},
+  battery: {label: 'The battery stops charging', vehicle: V6, state: idling, replies: t => t < 8 ? {} : {ATRV: '12.0V', '0142': '41 42 2E E0'}},
   pickup: {label: 'Healthy four-cylinder pickup', vehicle: {kind: 'pickup', name: 'Demo: pickup', cylinders: 4, electric: false}, state: driving, replies: {
-    '0100': '41 00 BE 3E B8 13', '0120': '41 20 80 02 00 00', '0101': '41 01 00 07 E5 00', '0114': '41 14 5A FF', '03': '43 00'}},
+    '0100': '41 00 BE 3E B8 13', '0120': '41 20 80 02 00 00', '0101': '41 01 00 07 E5 00', '0114': '41 14 5A FF', '03': '43 00', '020000': 'NO DATA', '0600': 'NO DATA'}},
 };
 
 export function answer(scene, command, t){
   const s = SCENES[scene];
-  return s.replies?.[command] ?? moving(s.state(t), t)[command] ?? RECORDED[command] ?? 'NO DATA';
+  const own = typeof s.replies === 'function' ? s.replies(t) : s.replies;
+  return own?.[command] ?? moving(s.state(t), t)[command] ?? RECORDED[command] ?? 'NO DATA';
 }
 
 // Stands in for a Web Bluetooth device
@@ -148,4 +170,18 @@ export function demoDevice(scene, delay = 45){
       connect: async () => { up = true; return {getPrimaryServices: async () => [{uuid: 'demo', getCharacteristics: async () => [port]}]}; },
     },
   };
+}
+
+// Example trips for the demo, newest first, in the shape trips.js saves
+export function demoTrips(now = Date.now()){
+  const trip = (id, hoursAgo, minutes, speed) => {
+    const samples = [];
+    for (let t = 0; t <= minutes * 60; t += 5) {
+      const d = driving(t * 60 / (minutes * 60) % 60), mph = d.mph * speed;
+      samples.push([t, d.rpm, mph, d.load, 10 + d.load * .17, d.rpm * d.load * .000246, Math.min(178, 70 + t * .4), 13.6, 52 - t / 600, 8 + d.load * .75]);
+    }
+    const start = now - hoursAgo * 3600000;
+    return {id, example: true, start, end: start + minutes * 60000, miles: samples.reduce((m, s) => m + s[2] * 5 / 3600, 0), name: 'Demo: V6 car', kind: 'car', samples, codes: ['P0430'], events: []};
+  };
+  return [trip('demo-3', 20, 30, 1), trip('demo-2', 30, 22, .86), trip('demo-1', 74, 9, .6)];
 }

@@ -6,57 +6,72 @@ const trim = d => d[0] / 1.28 - 100;
 const temp = d => (d[0] - 40) * 9 / 5 + 32;
 const lambda = d => word(d) / 32768;
 const catTemp = d => (word(d) / 10 - 40) * 9 / 5 + 32;
-const fix = (n, unit = '') => v => v.toFixed(n) + unit;
+const fix = (n, unit = '') => v => v.toFixed(n).replace('-', '−') + unit;
 const signed = v => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(1) + '%';
 const FUEL = {1: 'Open loop, warming up', 2: 'Closed loop', 4: 'Open loop, load', 8: 'Open loop, fault', 16: 'Closed loop, fault'};
 
-// id: [name, part of the vehicle, bytes needed, value, text]
+const count = d => d[0];
+const mi = d => word(d) * 0.621371;
+const thousands = unit => v => Math.round(v).toLocaleString('en-US') + unit;
+const signed16 = d => (word(d) << 16 >> 16) / 4;
+
+// id: [name, bytes needed, value, text]
 export const READINGS = {
-  '01': ['Check-engine light', 'engine', 1, d => d[0] >> 7, v => v ? 'On' : 'Off'],
-  '03': ['Fuel system', 'fuel', 1, d => d[0], v => FUEL[v] || 'Code ' + v],
-  '04': ['Load', 'engine', 1, pct, fix(0, '%')],
-  '05': ['Coolant', 'engine', 1, temp, fix(0, ' °F')],
-  '06': ['Fuel trim now, side 1', 'mixture', 1, trim, signed],
-  '07': ['Fuel trim learned, side 1', 'mixture', 1, trim, signed],
-  '08': ['Fuel trim now, side 2', 'mixture', 1, trim, signed],
-  '09': ['Fuel trim learned, side 2', 'mixture', 1, trim, signed],
-  '0B': ['Manifold pressure', 'throttle', 1, d => d[0], fix(0, ' kPa')],
-  '0C': ['Engine speed', 'engine', 2, d => word(d) / 4, fix(0, ' rpm')],
-  '0D': ['Speed', 'speed', 1, d => d[0] * 0.621371, fix(0, ' mph')],
-  '0E': ['Ignition timing', 'engine', 1, d => d[0] / 2 - 64, fix(1, '°')],
-  '0F': ['Intake air', 'air', 1, temp, fix(0, ' °F')],
-  '10': ['Air flow', 'air', 2, d => word(d) / 100, fix(2, ' g/s')],
-  '11': ['Throttle', 'throttle', 1, pct, fix(1, '%')],
-  '15': ['Oxygen after it', 'cat1', 1, d => d[0] / 200, fix(3, ' V')],
-  '19': ['Oxygen after it', 'cat2', 1, d => d[0] / 200, fix(3, ' V')],
-  '1F': ['Running for', 'speed', 2, word, v => v < 3600 ? Math.floor(v / 60) + ' min' : Math.floor(v / 3600) + ' h ' + Math.floor(v % 3600 / 60) + ' min'],
-  '21': ['Driven with the light on', 'engine', 2, d => word(d) * 0.621371, fix(0, ' mi')],
-  '2C': ['Exhaust recirculation', 'engine', 1, pct, fix(0, '%')],
-  '2E': ['Vapor purge', 'fuel', 1, pct, fix(0, '%')],
-  '2F': ['Fuel level', 'fuel', 1, pct, fix(0, '%')],
-  '31': ['Since codes were cleared', 'engine', 2, d => word(d) * 0.621371, fix(0, ' mi')],
-  '33': ['Outside pressure', 'air', 1, d => d[0], fix(0, ' kPa')],
-  '24': ['Mixture, side 1', 'mixture', 2, lambda, fix(3, ' λ')],
-  '34': ['Mixture, side 1', 'mixture', 2, lambda, fix(3, ' λ')],
-  '38': ['Mixture, side 2', 'mixture', 2, lambda, fix(3, ' λ')],
-  '3C': ['Temperature', 'cat1', 2, catTemp, fix(0, ' °F')],
-  '3D': ['Temperature', 'cat2', 2, catTemp, fix(0, ' °F')],
-  '42': ['Engine computer voltage', 'adapter', 2, d => word(d) / 1000, fix(1, ' V')],
-  '46': ['Outside air', 'air', 1, temp, fix(0, ' °F')],
-  '49': ['Pedal', 'throttle', 1, pct, fix(1, '%')],
-  '4C': ['Commanded throttle', 'throttle', 1, pct, fix(1, '%')],
-  '5C': ['Engine oil', 'engine', 1, temp, fix(0, ' °F')],
+  '01': ['Check-engine light', 1, d => d[0] >> 7, v => v ? 'On' : 'Off'],
+  '03': ['Fuel system', 1, d => d[0], v => FUEL[v] || 'Code ' + v],
+  '04': ['Load', 1, pct, fix(0, '%')],
+  '05': ['Coolant', 1, temp, fix(0, ' °F')],
+  '06': ['Side 1, now', 1, trim, signed],
+  '07': ['Side 1, learned', 1, trim, signed],
+  '08': ['Side 2, now', 1, trim, signed],
+  '09': ['Side 2, learned', 1, trim, signed],
+  '0B': ['Manifold', 1, d => d[0], fix(0, ' kPa')],
+  '0C': ['Engine speed', 2, d => word(d) / 4, thousands(' rpm')],
+  '0D': ['Speed', 1, d => d[0] * 0.621371, fix(0, ' mph')],
+  '0E': ['Spark timing', 1, d => d[0] / 2 - 64, fix(1, '°')],
+  '0F': ['Intake air', 1, temp, fix(0, ' °F')],
+  '10': ['Air in', 2, d => word(d) / 100, fix(2, ' g/s')],
+  '11': ['Throttle', 1, pct, fix(1, '%')],
+  '15': ['Oxygen after 1', 1, d => d[0] / 200, fix(3, ' V')],
+  '19': ['Oxygen after 2', 1, d => d[0] / 200, fix(3, ' V')],
+  '1F': ['Running', 2, word, v => v < 3600 ? Math.floor(v / 60) + ' min' : Math.floor(v / 3600) + ' h ' + Math.floor(v % 3600 / 60) + ' min'],
+  '21': ['Driven, light on', 2, mi, thousands(' mi')],
+  '24': ['Mixture, side 1', 2, lambda, fix(3, ' λ')],
+  '2C': ['EGR valve', 1, pct, fix(0, '%')],
+  '2D': ['EGR error', 1, trim, fix(0, '%')],
+  '2E': ['Purge', 1, pct, fix(0, '%')],
+  '2F': ['Fuel', 1, pct, fix(0, '%')],
+  '30': ['Warm-ups', 1, count, fix(0)],
+  '31': ['Since cleared', 2, mi, thousands(' mi')],
+  '32': ['Tank pressure', 2, signed16, v => (v < 0 ? '−' : '') + Math.abs(v).toFixed(0) + ' Pa'],
+  '33': ['Outside pressure', 1, d => d[0], fix(0, ' kPa')],
+  '34': ['Mixture, side 1', 2, lambda, fix(3, ' λ')],
+  '38': ['Mixture, side 2', 2, lambda, fix(3, ' λ')],
+  '3C': ['Catalyst 1', 2, catTemp, thousands(' °F')],
+  '3D': ['Catalyst 2', 2, catTemp, thousands(' °F')],
+  // Tests the vehicle runs again on every drive: how many are still unfinished
+  '41': ['Self-tests this drive', 4, d => bits(d[1] >> 4 & d[1] & 7) + bits(d[2] & d[3]), v => v ? v + ' unfinished' : 'Finished'],
+  '42': ['Computer', 2, d => word(d) / 1000, fix(1, ' V')],
+  '43': ['Absolute load', 2, d => word(d) * 100 / 255, fix(1, '%')],
+  '44': ['Target mix', 2, lambda, fix(3, ' λ')],
+  '46': ['Outside air', 1, temp, fix(0, ' °F')],
+  '49': ['Gas pedal', 1, pct, fix(1, '%')],
+  '4C': ['Throttle asked', 1, pct, fix(1, '%')],
+  '5C': ['Engine oil', 1, temp, fix(0, ' °F')],
 };
+const bits = n => { let c = 0; for (; n; n &= n - 1) c++; return c; };
 export const FAST = ['0C', '0D', '11', '10', '04'];
 
 const lines = r => r.split(/[\r\n]+/).map(l => l.replace(/\s/g, '').replace('SEARCHING...', '').toUpperCase()).filter(Boolean);
 const toBytes = hex => (hex.match(/../g) || []).map(h => parseInt(h, 16));
 
-// {value, text} for one mode 01 reply, or null when the vehicle did not answer
-export function decode(id, reply){
-  const line = lines(reply).find(l => l.startsWith('41' + id) && /^[0-9A-F]+$/.test(l));
-  const [, , need, value, text] = READINGS[id];
-  const d = line ? toBytes(line.slice(4)) : [];
+// {value, text} for one reply, or null when the vehicle did not answer.
+// saved: a mode 02 reply, from the snapshot kept with a trouble code
+export function decode(id, reply, saved = false){
+  const head = saved ? '42' + id + '00' : '41' + id;
+  const line = lines(reply).find(l => l.startsWith(head) && /^[0-9A-F]+$/.test(l));
+  const [, need, value, text] = READINGS[id];
+  const d = line ? toBytes(line.slice(head.length)) : [];
   if (d.length < need) return null;
   const v = value(d);
   return {value: v, text: text(v)};
@@ -71,8 +86,9 @@ function message(reply){
 }
 
 // null means the vehicle gave no readable answer, which is not the same as no codes
-export function parseCodes(reply, isCan){
-  const multi = message(reply), msgs = (multi ? [multi] : lines(reply)).filter(l => l.startsWith('43'));
+// head: 43 stored, 47 pending, 4A permanent
+export function parseCodes(reply, isCan, head = '43'){
+  const multi = message(reply), msgs = (multi ? [multi] : lines(reply)).filter(l => l.startsWith(head));
   if (!msgs.length) return /NO ?DATA/i.test(reply) ? [] : null;
   const out = [];
   for (const m of msgs) {
@@ -87,18 +103,37 @@ export function parseCodes(reply, isCan){
   return [...new Set(out)];
 }
 
-// Share of the fail limit used by a catalyst self-test (mode 06, monitors 21 and 22), or null
-export function parseCatalystTest(reply){
-  const text = message(reply) || lines(reply).find(l => /^462[12]/.test(l));
-  if (!text || !/^462[12]/.test(text)) return null;
-  const d = toBytes(text.slice(2));
+// Self-test results (mode 06): [{monitor, test, value, low, high}]
+export function parseTests(reply){
+  const multi = message(reply), all = multi ? [multi] : lines(reply);
+  const out = [];
+  for (const text of all) {
+    if (!/^46([0-9A-F]{2})+$/.test(text)) continue;
+    const d = toBytes(text.slice(2));
+    for (let i = 0; i + 9 <= d.length; i += 9) {
+      const at = k => { const n = d[i + k] * 256 + d[i + k + 1]; return d[i + 2] >= 0x80 ? n << 16 >> 16 : n; };
+      out.push({monitor: d[i], test: d[i + 1], signed: d[i + 2] >= 0x80, value: at(3), low: at(5), high: at(7)});
+    }
+  }
+  return out;
+}
+
+// How much of the fail limit the closest test has used: 0 is far from failing, 1 is failing. null when unknown.
+export function limitUsed(tests){
   let worst = null;
-  for (let i = 0; i + 9 <= d.length; i += 9) {
-    const value = word(d.slice(i + 3)), high = word(d.slice(i + 7));
-    if (d[i + 2] >= 0x80 || !high || high === 0xFFFF) continue;  // signed or no upper limit
-    if (!worst || value / high > worst.share) worst = {value, limit: high, share: value / high};
+  for (const t of tests || []) {
+    if (t.signed || !t.low && !t.high) continue;  // signed scales have no zero to measure from; 0 to 0 was never run
+    if (t.high && t.high !== 0xFFFF) worst = Math.max(worst ?? 0, t.value / t.high);
+    if (t.low) worst = Math.max(worst ?? 0, t.value ? t.low / t.value : 1);
   }
   return worst;
+}
+
+// Software version from 0904
+export function parseSoftware(reply){
+  const m = (message(reply) || '').match(/^4904..(.*)/);
+  const text = m ? toBytes(m[1]).filter(c => c > 31 && c < 127).map(c => String.fromCharCode(c)).join('').trim() : '';
+  return text || null;
 }
 
 const KNOWN = {
@@ -115,10 +150,17 @@ export function partFor(code){
   if (/^P042/.test(code)) return 'cat1';
   if (/^P043/.test(code)) return 'cat2';
   if (/^P010/.test(code)) return 'air';
+  if (/^P01(1[5-9]|2[5-8])|^P0217/.test(code)) return 'coolant';
   if (/^P012[0-4]|^P022|^P2135/.test(code)) return 'throttle';
-  if (/^P01[3-7]/.test(code)) return 'mixture';
-  if (/^P04[4-6]/.test(code)) return 'fuel';
+  if (/^P01(3[0-5]|71|72)/.test(code)) return 'mix1';
+  if (/^P01(5[0-5]|74|75)/.test(code)) return 'mix2';
+  if (/^P01(3[6-9]|4[01])/.test(code)) return 'o2a';
+  if (/^P01(5[6-9]|6[01])/.test(code)) return 'o2b';
+  if (/^P040/.test(code)) return 'egr';
+  if (/^P04[45]/.test(code)) return 'vapor';
+  if (/^P046/.test(code)) return 'fuel';
   if (/^P050[0-3]/.test(code)) return 'speed';
-  if (/^P056/.test(code)) return 'adapter';
+  if (/^P056/.test(code)) return 'battery';
+  if (/^P06/.test(code)) return 'computer';
   return 'engine';
 }

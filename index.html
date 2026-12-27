@@ -3,43 +3,60 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0E1615">
+<meta name="theme-color" content="#0E1615" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#E9EDEC" media="(prefers-color-scheme: light)">
 <title>Pit Crew</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
-<header>
-<h1>Pit Crew <small>v9</small></h1>
-<span id="name"></span>
-<select id="kind" aria-label="Vehicle type" hidden>
-<option value="car">Car</option><option value="suv">SUV</option><option value="van">Van</option><option value="pickup">Pickup</option><option value="unknown">Something else</option>
-</select>
-</header>
+<body data-view="landing">
+<svg id="vehicle" role="img" aria-label="Your vehicle from above, front at the top"></svg>
+<div id="overlay">
+<svg id="leaders" aria-hidden="true"></svg>
+<div id="labels"></div>
+<p id="step1" class="step"><i>1</i><b>Plug in here</b><span>under the dash</span></p>
+<p id="step2" class="step"><i>2</i><b>Turn it on</b><span>key or start button</span></p>
+</div>
+<div id="stage">
 <div id="demobar" hidden>
-<b>Demo, no vehicle connected</b>
+<b>Demo</b>
 <select id="scene" aria-label="Demo situation"></select>
-<button id="drop">Drop connection</button>
-<button id="leave">Leave demo</button>
+<button id="drop">Drop</button>
+<button id="leave">Leave</button>
 </div>
-<main>
-<p id="headline" aria-live="polite"><span id="now"></span> <span id="look"></span></p>
-<div id="stage"><svg id="vehicle" role="img" aria-label="Vehicle from above, front at the top"></svg><svg id="leaders" aria-hidden="true"></svg></div>
-<div id="controls">
+<header>
+<p id="brand"><b>Pit Crew</b> <small>v10</small><span id="dot" hidden></span><span id="name"></span></p>
+<button id="back" hidden>Whole car</button>
+<h1 id="headline" aria-live="polite"><span id="now"></span> <button id="look"></button></h1>
+</header>
+<div id="slot"></div>
+<section id="drive" aria-label="Driving">
+<p id="speed"><b id="mph">0</b><span>mph</span></p>
+<div id="stats"><p><b id="rpm"></b><span>rpm</span></p><p class="cool"><b id="cool"></b><span>coolant</span></p><p class="volt"><b id="volt"></b><span>volts</span></p></div>
+<div id="calm"><div id="driveslot"></div><div><b id="calmtitle">Nothing new</b><span id="calmnote"></span><button id="passenger">Passenger? See details</button></div></div>
+<div id="warning" role="alert" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L22.5 21L1.5 21Z"/><path d="M12 9.5L12 14.5M12 17.6L12 17.7"/></svg><b id="warntitle"></b><span id="warndo"></span><small>Details wait until you park.</small></div>
+</section>
+</div>
+<section id="sheet">
+<div id="chips" role="group" aria-label="Areas of the car"><button data-area="engine">Engine</button><button data-area="exhaust">Exhaust</button><button data-area="fuel">Fuel</button><button data-area="cabin">Cabin</button></div>
+<div id="landing">
 <button id="connect" class="main">Connect</button>
-<button id="other" hidden>Other adapter</button>
-<button id="demo">Try the demo</button>
-<button class="c" id="live" disabled>Pause</button>
-<button class="c" id="codes" disabled>Read codes</button>
-<p id="result" role="status"></p>
+<div class="also"><button id="other" hidden>Other adapter</button><button id="trips" hidden>Trips</button><button id="demo">Watch the demo</button><button id="tools">Tools</button></div>
 </div>
-<details><summary>Log</summary>
-<input id="cmd" placeholder="Command" aria-label="Command" autocapitalize="characters" autocorrect="off">
-<button class="c" id="send" disabled>Send</button>
+<div id="content"></div>
+<div id="settings" hidden><label>Vehicle type <select id="kind"><option value="car">Car</option><option value="suv">SUV</option><option value="van">Van</option><option value="pickup">Pickup</option><option value="unknown">Something else</option></select></label><button id="tools2">Tools</button></div>
+<p id="result" role="status"></p>
+<nav id="nav" aria-label="Sections">
+<button data-tab="now"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="4"/></svg>Now</button>
+<button data-tab="trips"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20L9 9L14 15L22 4"/></svg>Trips</button>
+<button data-tab="codes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L22 21L2 21ZM12 10L12 15"/></svg>Codes<i id="badge" hidden></i></button>
+</nav>
+</section>
+<dialog id="toolbox" aria-label="Tools">
+<div class="row"><button class="c" id="live" disabled>Pause</button><button class="c" id="codes" disabled>Read codes</button><button id="closetools">Close</button></div>
+<div class="row"><input id="cmd" placeholder="Command" aria-label="Command" autocapitalize="characters" autocorrect="off"><button class="c" id="send" disabled>Send</button></div>
 <pre id="log"></pre>
 <button id="copy">Copy log</button>
-</details>
-</main>
-<aside id="panel" aria-label="Part details" hidden><button id="close">Close</button><div id="detail"></div></aside>
+</dialog>
 <script>
 const $ = id => document.getElementById(id);
 // Candidate serial services; not confirmed for this adapter
@@ -102,13 +119,12 @@ function send(c){
 function abandon(){ if (done) done(''); queue = Promise.resolve(); }
 
 let step = 'start';
-function mark(s){ step = s; log('Step: ' + s); say(s[0].toUpperCase() + s.slice(1) + '…'); }
+function mark(s){ step = s; log('Step: ' + s); say(''); adapter.onStep(s); }
 function fail(e){
   const why = (e && (e.message || e.name)) || String(e);
   if (step === 'choosing device' && e && e.name === 'NotFoundError') { log('No device picked'); return say('No device picked.'); }
   log('Error at ' + step + ': ' + why);
   say('Error at ' + step + ': ' + why);
-  document.querySelector('details').open = true;
 }
 
 $('send').onclick = () => { const c = $('cmd').value.trim(); if (c) send(c).catch(fail); };
@@ -117,7 +133,7 @@ async function init(){
   for (const c of ['ATZ', 'ATE0', 'ATL0', 'ATH0', 'ATSP0', '0100']) await send(c);
 }
 // app.js draws the view and fills in onConnect and onDisconnect
-window.adapter = {send, say, fail, open: dev => open(dev).catch(fail), leave, onConnect(){}, onDisconnect(){}};
+window.adapter = {send, say, fail, open: dev => open(dev).catch(fail), leave, known: () => !!saved(), onConnect(){}, onDisconnect(){}, onStep(){}, onOpening(){}};
 
 // ---- Connecting. The last adapter that worked is remembered by name, so coming back takes one click or none.
 let device = null, opening = false, online = false, retries = 0;
@@ -131,6 +147,7 @@ function buttons(){
   $('demo').hidden = online || opening;
   for (const id of ['scene', 'drop', 'leave']) $(id).disabled = opening;
   if (!online) $('drop').disabled = true;
+  adapter.onOpening(opening);
 }
 
 async function open(dev){
