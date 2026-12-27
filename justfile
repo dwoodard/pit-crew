@@ -28,3 +28,7 @@ test:
 # Sum up the session: connection, latest readings, errors and recent traffic
 status:
     @curl -sS http://localhost:{{port}}/__status
+
+# Open the app with a simulated vehicle: idle, drive, off, faults or pickup
+demo scene="drive":
+    open -a "Google Chrome" "http://localhost:{{port}}/?demo={{scene}}"

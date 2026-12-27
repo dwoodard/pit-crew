@@ -9,18 +9,25 @@
 </head>
 <body>
 <header>
-<h1>Pit Crew <small>v8</small></h1>
+<h1>Pit Crew <small>v9</small></h1>
 <span id="name"></span>
 <select id="kind" aria-label="Vehicle type" hidden>
 <option value="car">Car</option><option value="suv">SUV</option><option value="van">Van</option><option value="pickup">Pickup</option><option value="unknown">Something else</option>
 </select>
 </header>
+<div id="demobar" hidden>
+<b>Demo, no vehicle connected</b>
+<select id="scene" aria-label="Demo situation"></select>
+<button id="drop">Drop connection</button>
+<button id="leave">Leave demo</button>
+</div>
 <main>
 <p id="headline" aria-live="polite"><span id="now"></span> <span id="look"></span></p>
 <div id="stage"><svg id="vehicle" role="img" aria-label="Vehicle from above, front at the top"></svg><svg id="leaders" aria-hidden="true"></svg></div>
 <div id="controls">
 <button id="connect" class="main">Connect</button>
 <button id="other" hidden>Other adapter</button>
+<button id="demo">Try the demo</button>
 <button class="c" id="live" disabled>Pause</button>
 <button class="c" id="codes" disabled>Read codes</button>
 <p id="result" role="status"></p>
@@ -91,6 +98,9 @@ function send(c){
   return p;
 }
 
+// After a disconnect no reply is coming, so stop waiting for one
+function abandon(){ if (done) done(''); queue = Promise.resolve(); }
+
 let step = 'start';
 function mark(s){ step = s; log('Step: ' + s); say(s[0].toUpperCase() + s.slice(1) + '…'); }
 function fail(e){
@@ -107,7 +117,7 @@ async function init(){
   for (const c of ['ATZ', 'ATE0', 'ATL0', 'ATH0', 'ATSP0', '0100']) await send(c);
 }
 // app.js draws the view and fills in onConnect and onDisconnect
-window.adapter = {send, say, fail, onConnect(){}, onDisconnect(){}};
+window.adapter = {send, say, fail, open: dev => open(dev).catch(fail), leave, onConnect(){}, onDisconnect(){}};
 
 // ---- Connecting. The last adapter that worked is remembered by name, so coming back takes one click or none.
 let device = null, opening = false, online = false, retries = 0;
@@ -118,6 +128,9 @@ function buttons(){
   $('connect').textContent = name ? 'Connect to ' + name : 'Connect';
   $('connect').hidden = online; $('connect').disabled = opening;
   $('other').hidden = online || opening || !name;
+  $('demo').hidden = online || opening;
+  for (const id of ['scene', 'drop', 'leave']) $(id).disabled = opening;
+  if (!online) $('drop').disabled = true;
 }
 
 async function open(dev){
@@ -161,23 +174,34 @@ async function open(dev){
     await init();
     mark('reading the vehicle');
     say('');
-    saved(dev.name);
+    if (!dev.demo) saved(dev.name);
     online = true; retries = 0;
     ready(true);
     adapter.onConnect();
   } finally { opening = false; buttons(); }
 }
 
+// Hang up on purpose, without reconnecting
+function leave(){
+  if (opening) return;
+  const was = online; online = false;
+  if (device) device.gatt.disconnect();
+  device = null; abandon(); log('Disconnected'); say(''); ready(false);
+  if (was) adapter.onDisconnect();
+  buttons();
+}
+
 // A lost connection is retried a few times before asking the user
 async function dropped(){
   if (opening || !online) return;
   online = false;
-  log('Disconnected'); ready(false); adapter.onDisconnect(); buttons();
+  const dev = device;
+  abandon(); log('Disconnected'); ready(false); adapter.onDisconnect(); buttons();
   while (!online && !opening && retries < 4) {
     say('Connection lost. Reconnecting…');
     await pause([500, 2000, 5000, 10000][retries++]);
-    if (online || opening) return;
-    try { return await open(device); } catch (e) { log('Reconnect failed: ' + (e.message || e)); }
+    if (online || opening || device !== dev) return;  // the user moved on
+    try { return await open(dev); } catch (e) { log('Reconnect failed: ' + (e.message || e)); }
   }
   if (!online && !opening) say('Disconnected. Click Connect to try again.');
 }
@@ -200,6 +224,7 @@ $('other').onclick = () => connect(true);
 // Browsers that remember permission can reconnect after a reload without the picker
 addEventListener('load', async () => {
   buttons();
+  if (new URLSearchParams(location.search).has('demo')) return;
   if (!saved() || !navigator.bluetooth || !navigator.bluetooth.getDevices) return;
   try {
     const dev = (await navigator.bluetooth.getDevices()).find(d => d.name === saved());

@@ -1,6 +1,7 @@
 // The live view: polls the vehicle, updates the drawing, and pops up a card beside each part.
 import {draw, el} from './drawing.js';
 import {READINGS, FAST, decode, parseCodes, parseCatalystTest, explain, partFor} from './readings.js';
+import {demoDevice, SCENES} from './demo.js';
 import {identify, readSupported, partsFrom, choose} from './vehicle.js';
 
 const $ = id => document.getElementById(id);
@@ -9,6 +10,10 @@ const TITLES = {air: 'Air coming in', throttle: 'Throttle', adapter: 'Adapter', 
 const LEFT = ['air', 'throttle', 'adapter', 'speed'];
 const store = {getItem: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, setItem: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }};
 
+// Choices made in the demo are not kept
+const demoStore = {data: {}, getItem: k => demoStore.data[k] ?? null, setItem: (k, v) => { demoStore.data[k] = v; }};
+const memory = () => demo ? demoStore : store;
+let demo = null;
 let state, view, session = 0, open = null;
 const blank = () => ({connected: false, live: false, ids: new Set(), parts: null, vehicle: null, values: {}, volts: null, codes: null, isCan: true, tests: {}});
 state = blank();
@@ -228,7 +233,7 @@ async function start(){
     await readCodes();
     if (state !== s) return;
     setLive(true);
-    const v = await identify(car.send, store, undefined, s.ids);
+    const v = await identify(car.send, memory(), demo ? async () => demo.demo.vehicle : undefined, s.ids);
     if (state !== s) return;
     s.vehicle = v; naming(); redraw();
   } catch (e) { if (state === s) car.fail(e); }  // a reply that fails after a disconnect does not matter
@@ -240,7 +245,7 @@ function naming(){
   if (v) $('kind').value = ['car', 'suv', 'van', 'pickup'].includes(v.kind) ? v.kind : 'unknown';
 }
 $('kind').onchange = () => {
-  choose(store, state.vehicle.code, $('kind').value);
+  choose(memory(), state.vehicle.code, $('kind').value);
   state.vehicle = {...state.vehicle, kind: $('kind').value}; redraw();
 };
 $('live').onclick = () => setLive(!state.live);
@@ -259,6 +264,19 @@ car.onDisconnect = () => {
   put($('live'), 'Pause'); naming(); redraw();
 };
 
+// ---- Demo: a simulated adapter that goes through the same connection code
+for (const k in SCENES) $('scene').append(new Option(SCENES[k].label, k));
+async function startDemo(scene){
+  if (demo) car.leave();
+  demoStore.data = {};
+  demo = demoDevice(scene); $('scene').value = scene; $('demobar').hidden = false;
+  await car.open(demo);
+}
+$('demo').onclick = () => startDemo('idle');
+$('scene').onchange = () => startDemo($('scene').value);
+$('drop').onclick = () => demo.drop();
+$('leave').onclick = () => { car.leave(); demo = null; $('demobar').hidden = true; };
+
 // Air and exhaust move faster as the engine works harder
 let offset = 0, last = 0;
 const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -270,3 +288,5 @@ function frame(t){
 redraw();
 requestAnimationFrame(frame);
 new ResizeObserver(place).observe($('stage'));
+const asked = new URLSearchParams(location.search).get('demo');
+if (asked !== null) startDemo(SCENES[asked] ? asked : 'idle');
