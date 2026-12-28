@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {AREA_OF, blank, labels, codesSheet, headline, nowSheet, problems, options, alertSheet} from '../views.js';
+import {AREA_OF, blank, labels, codesSheet, codesPage, codeLabels, storedCodes, urgency, headline, nowSheet, problems, options, alertSheet} from '../views.js';
 import {readFileSync} from 'node:fs';
-import {decode, parseCodes, parseTests, limitUsed, parseSoftware, explain, partFor, anatomy, twin, useCodes, useDetails, findCodes} from '../readings.js';
+import {decode, parseCodes, parseTests, limitUsed, parseSoftware, explain, partFor, anatomy, useCodes, useDetails, findCodes} from '../readings.js';
 
 test('decodes readings the car really sent', () => {
   for (const [id, reply, text] of [['0C', '41 0C 0A F8', '702 rpm'], ['05', '41 05 78', '176 °F'], ['0D', '41 0D 4A', '46 mph'], ['10', '41 10 08 96', '21.98 g/s'],
@@ -50,7 +50,6 @@ test('codes split into parts with a meaning each', () => {
   for (const [code, who] of [['P1234', 'Set by the car maker'], ['C1201', 'Set by the car maker'], ['U0100', 'Same on every car'], ['P2135', 'Same on every car'], ['P3400', 'Depends on the code']]) {
     assert.equal(texts(code).length, 3); assert.equal(means(code)[1], who);
   }
-  assert.equal(twin('P0430'), 'P0420'); assert.equal(twin('P0171'), 'P0174'); assert.equal(twin('P0301'), null);
 });
 
 test('every problem opens into choices, causes and readings', () => {
@@ -85,7 +84,25 @@ test('any code can be looked up by number or by word', () => {
   assert.deepEqual(findCodes('x').codes, []); assert.deepEqual(findCodes('zzzz').codes, []);
   for (const name of new Set(Object.values(JSON.parse(readFileSync(new URL('../codes.json', import.meta.url)))).flatMap(p => Object.keys(p)).map(c => c.slice(0, 3)))) useDetails(JSON.parse(readFileSync(new URL(`../details/${name}.json`, import.meta.url))));
   const s = {...blank(), codes: ['P0741']};
-  for (const html of [codesSheet(s), codesSheet(blank(), false, 'P0741')]) { assert.match(html, /What could cause it/); assert.match(html, /burnt fluid/); assert.doesNotMatch(html, /undefined|null|<details[^>]* open/); }
-  assert.match(codesSheet(blank(), false, 'P1234'), /own meaning/); assert.match(codesSheet(blank(), false, '<img src=x>'), /&lt;img/);
+  for (const html of [codesSheet(s), codesSheet(blank(), {find: true, query: 'P0741'})]) { assert.match(html, /What could cause it|Likely causes/); assert.match(html, /burnt fluid/); assert.doesNotMatch(html, /undefined|null|<details[^>]* open/); }
+  assert.match(codesSheet(blank(), {find: true, query: 'P1234'}), /own meaning/); assert.match(codesSheet(blank(), {find: true, query: '<img src=x>'}), /&lt;img/);
   assert.match(options(s, problems(s)[0]), /burnt fluid/);
+});
+test('codes are grouped by how soon they matter, and never said to wait unless listed', () => {
+  for (const [code, how] of Object.entries({P0301: 'soon', P0300: 'soon', P0217: 'soon', P0524: 'soon', P0562: 'soon', P0171: 'wait', P0430: 'wait', P0455: 'wait', P0128: 'wait', P0172: 'check', P0121: 'check', P0741: 'check', P0606: 'check', P1234: 'check', C1201: 'check', U0100: 'check', P2135: 'check'})) assert.equal(urgency(code), how, code);
+  const s = {...blank(), codes: ['P0455', 'P0741', 'P0171', 'P0301'], values: {'01': {value: 1, text: 'On'}}};
+  assert.deepEqual(storedCodes(s).map(p => p.key), ['P0301', 'P0741', 'P0455', 'P0171']);
+  const html = codesSheet(s); assert.match(html, /light is on/); assert.match(html, /Fix soon/); assert.match(html, /Have it checked/); assert.match(html, /Can wait/); assert.match(html, /Check first: fuel cap missing/);
+  assert.deepEqual(codeLabels(s).filter(l => l.bad).map(l => [l.label, l.value]), [['Cylinder 1', 'P0301']]);
+  assert.deepEqual(codeLabels({...s, codes: ['P0301', 'P0302', 'P0303']}).map(l => l.value), ['P0301 +2']);
+  assert.match(codesSheet({...s, codes: ['P0524']}), /switch the engine off/);
+});
+test('one stored code opens by itself, several show a list', () => {
+  const one = {...blank(), codes: ['P0430']}, two = {...blank(), codes: ['P0430', 'P0301']};
+  assert.equal(codesPage(blank()), 'find'); assert.equal(codesPage({...blank(), codes: []}), 'list'); assert.equal(codesPage(one), 'P0430'); assert.equal(codesPage(two), 'list');
+  assert.equal(codesPage(two, {code: 'P0301'}), 'P0301'); assert.equal(codesPage(two, {code: 'P0420'}), 'list'); assert.equal(codesPage(one, {find: true}), 'find');
+  assert.match(codesSheet({...one, pending: ['P0301']}), /P0301<\/b> seen once/);
+  assert.match(codesSheet(two, {find: true, query: 'misfire'}), /Stored in your car/);
+  assert.match(codesSheet({...two, connected: true}, {find: true, query: 'P0420'}), /Show on the car/);
+  assert.doesNotMatch(codesSheet(one) + codesSheet(two) + codesSheet({...blank(), codes: []}), /undefined|null|NaN/);
 });

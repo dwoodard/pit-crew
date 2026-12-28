@@ -1,6 +1,6 @@
 // One screen that changes with the moment. The vehicle never leaves; the sheet below it carries the detail.
 import {draw, Camera, ALL, el} from './drawing.js';
-import {READINGS, FAST, decode, parseCodes, parseTests, parseSoftware, useCodes, useDetails, detailOf, isListed} from './readings.js';
+import {READINGS, FAST, decode, parseCodes, parseTests, parseSoftware, useCodes, useDetails, detailOf, isListed, partFor} from './readings.js';
 import {identify, readSupported, partsFrom, choose} from './vehicle.js';
 import {drivingNext, Alerts} from './mode.js';
 import {History, graph} from './history.js';
@@ -17,7 +17,7 @@ const memory = () => demo ? demoStore : store;
 const wide = matchMedia('(min-width:700px)'), still = matchMedia('(prefers-reduced-motion: reduce)');
 
 let state = say.blank(), session = 0, demo = null;
-let query = '';  // what is typed in the code lookup
+let codeAt = {find: false, code: null, query: ''};  // where the codes screen is: looking up, or the code that is open
 let tab = 'now', area = null, alert = null, replay = null;
 let drive = {on: false, since: null}, passenger = false, warned = null, alerts = new Alerts(), watching = false;
 let step = '', opening = false;
@@ -50,7 +50,7 @@ function stateAt(trip, t){
 // ---- Drawing the screen
 
 const camera = new Camera($('vehicle'));
-let scene = {at: {}, live: {}, part: {}}, sceneKey = '', labels = new Map(), lastView = '';
+let scene = {at: {}, live: {}, part: {}}, sceneKey = '', labels = new Map(), lastView = '', lastPage = '';
 const put = (e, s) => { if (e.textContent !== s) e.textContent = s; };
 
 // Makes old look like fresh without replacing what did not change, so focus and scrolling survive
@@ -86,8 +86,9 @@ function render(){
 function paint(){
   const v = view(), s = shown(), first = v === 'landing' && !s && !car.known(), body = document.body;
   const problem = v === 'alert' ? alert : null;
-  const place = v === 'area' ? area : problem ? say.AREA_OF[problem.part] || 'whole' : v === 'codes' && s?.codes?.length ? say.AREA_OF[say.problems(s).find(p => s.codes.includes(p.key))?.part] || 'whole' : first ? 'landing' : 'whole';
-  body.dataset.view = v; body.dataset.place = place;
+  const page = v === 'codes' ? say.codesPage(s, codeAt) : '', open = page && page !== 'find' && page !== 'list' ? page : null;
+  const place = v === 'area' ? area : problem ? say.AREA_OF[problem.part] || 'whole' : open ? say.AREA_OF[partFor(open)] || 'whole' : first ? 'landing' : 'whole';
+  body.dataset.view = v; body.dataset.place = place; body.dataset.page = open ? 'one' : page;
   body.classList.toggle('first', first); body.classList.toggle('asleep', !state.connected && !replay && !first);
 
   for (const c of s?.codes || []) learn(c);
@@ -101,7 +102,8 @@ function paint(){
     : v === 'connecting' ? ['Waking up your car.', '', false] : v === 'now' && s ? say.headline(s) : ['', '', false];
   put($('now'), now); put($('look'), look); $('look').classList.toggle('bad', bad); $('look').disabled = !(bad && v === 'now');
   $('headline').hidden = !now;
-  $('back').hidden = !(v === 'area' || v === 'replay'); put($('back'), v === 'replay' ? (replay.trip ? 'Back to trips' : 'Back to codes') : 'Whole car');
+  const many = s?.codes?.length > 1;
+  $('back').hidden = !(v === 'area' || v === 'replay' || open && many || page === 'find' && s?.codes); $('seek').hidden = !(open && !many); put($('back'), v === 'replay' ? (replay.trip ? 'Back to trips' : 'Back to codes') : page === 'find' ? (s?.codes?.includes(codeAt.code) ? 'Back to ' + codeAt.code : many ? 'All codes' : 'Back') : open ? 'All codes' : 'Whole car');
   $('chips').hidden = !(v === 'now' || v === 'area');
   for (const b of $('chips').children) b.setAttribute('aria-pressed', String(v === 'area' && b.dataset.area === area));
   $('landing').hidden = v !== 'landing';
@@ -111,12 +113,15 @@ function paint(){
   const n = state.codes?.length || 0; $('badge').hidden = !n; put($('badge'), String(n));
   $('settings').hidden = !(v === 'area' && area === 'cabin');
   if (v === 'driving') driving(s);
+  // A different page starts closed and at the top
+  const turned = v !== lastPage.split(' ')[0] || page !== lastPage.split(' ')[1];
+  if (turned) { lastPage = v + ' ' + page; if (v === 'codes') $('content').replaceChildren(); }
   if (v !== 'replay' || lastView !== 'replay') sheet({
     landing: () => '', driving: () => '', connecting: () => say.connectingSheet(state, step), now: () => say.nowSheet(s, wide.matches), area: () => say.areaSheet(s, area),
-    alert: () => say.alertSheet(s, problem), codes: () => say.codesSheet(s || state, wide.matches, query), trips: () => say.tripsSheet(list(), !!demo, !shelf || shelf.kept), replay: replaySheet,
+    alert: () => say.alertSheet(s, problem), codes: () => say.codesSheet(s || state, codeAt), trips: () => say.tripsSheet(list(), !!demo, !shelf || shelf.kept), replay: replaySheet,
   }[v]());
   if (v === 'replay' && replay.trip) scrubber();
-  if (v !== lastView) $('content').scrollTop = 0;
+  if (turned) $('content').scrollTop = 0;
 
   // The vehicle
   const parts = v === 'connecting' && !state.parts ? null : first ? ALL : s ? s.parts : null, kind = s?.vehicle?.kind || (first || !s ? 'car' : 'unknown');
@@ -125,15 +130,16 @@ function paint(){
     sceneKey = key; scene = draw($('vehicle'), kind, parts, s?.vehicle?.cylinders);
     if (first) guide();
   }
-  if (s) lively(s, problem);
+  if (s) lively(s, open || page === 'list' ? say.codeLabels(s, open).filter(l => l.bad) : null, open ? [open] : s.codes);
   let slot = $(v === 'driving' && !wide.matches ? 'driveslot' : 'slot').getBoundingClientRect();
   if (first && wide.matches) slot = new DOMRect(slot.left + 150, slot.top, Math.max(60, slot.width - 170), slot.height);  // room for the instructions
   if (slot.width < 40 || slot.height < 40) return;
   // Leave both columns of labels their room beside the whole car
-  const frame = place === 'whole' && (v === 'now' || v === 'replay') && slot.width <= 620 ? new DOMRect(slot.left + 106, slot.top, slot.width - 212, slot.height) : slot;
+  const frame = place === 'whole' && (v === 'now' || v === 'replay' || page === 'list') && slot.width <= 620 ? new DOMRect(slot.left + 106, slot.top, slot.width - 212, slot.height) : slot;
   const before = camera.goal, moved = camera.aim(place, frame, !still.matches && lastView !== '');
   const wanted = !s ? [] : v === 'now' || v === 'area' || v === 'replay' ? say.labels(s, v, place === 'whole' ? null : place, slot.width > 620 && slot.height > 600)
-    : v === 'alert' || v === 'codes' ? say.labels(s, v, null, false).filter(l => problem ? l.part === problem.part : l.bad && (place === 'whole' || say.AREA_OF[l.part] === place))
+    : v === 'alert' ? say.labels(s, v, null, false).filter(l => l.part === problem.part)
+    : open || page === 'list' ? say.codeLabels(s, open)
     : v === 'landing' && s ? say.labels(s, v, null, false).filter(l => l.bad).map(l => ({...l, label: 'Last time'})) : [];
   tag(wanted, place !== 'whole');
   if (camera.goal !== before) {
@@ -146,16 +152,17 @@ function paint(){
 }
 
 // Values that show in the drawing itself
-function lively(s, problem){
+// marked: the labels to show in red, or null for everything that needs a look
+function lively(s, marked, codes){
   const {live, part} = scene, n = id => say.num(s, id);
   if (live.fuel && n('2F') !== undefined) { const h = 256 * n('2F') / 100; live.fuel.setAttribute('height', h); live.fuel.setAttribute('y', 322 + 256 - h); }
   if (live.plate && n('11') !== undefined) live.plate.setAttribute('transform', `rotate(${90 * n('11') / 100} ${live.plateAt})`);
   const effort = Math.min(1, n('10') !== undefined ? n('10') / 60 : (n('04') || 0) / 100), on = say.running(s);
   scene.g.style.setProperty('--flow', on ? 8 + 8 * Math.sqrt(effort) : 7);
   scene.effort = on ? .25 + effort * 2.5 : 0;
-  const bad = new Set(say.problems(s).map(p => p.part));
+  const bad = new Set((marked || say.problems(s)).map(p => p.part));
   for (const name in part) part[name].classList.toggle('bad', bad.has(name));
-  const hit = new Set((s.codes || []).map(c => c.match(/^P03(0[1-9]|1[0-2])$/)?.[1]).filter(Boolean).map(Number));
+  const hit = new Set((codes || []).map(c => c.match(/^P03(0[1-9]|1[0-2])$/)?.[1]).filter(Boolean).map(Number));
   for (const c of $('vehicle').querySelectorAll('.cylinder')) c.classList.toggle('bad', hit.has(+c.dataset.cylinder));
   part.light?.classList.toggle('lit', !!n('01'));
 }
@@ -190,6 +197,7 @@ function tag(wanted, close){
     Object.assign(l, w);
     put(l.b.children[0], w.label); put(l.b.children[1], w.value);
     l.b.className = 'label ' + w.part + (w.bad ? ' bad' : '') + (close ? ' close' : '');
+    if (w.code && document.body.dataset.page === 'list') l.b.dataset.show = w.code; else delete l.b.dataset.show;
     l.b.dataset.area = say.AREA_OF[w.part] || area || '';
     for (const e of [l.line, l.dot]) e.setAttribute('class', w.part + (w.bad ? ' bad' : ''));
   }
@@ -427,7 +435,7 @@ const refresh = async () => { trips = await shelf.all(); render(); };
 car.onConnect = start;
 car.onDisconnect = () => {
   session++; recorder?.close(); recorder = null; watching = false;
-  state = say.blank(); area = alert = replay = warned = null; tab = 'now'; drive = {on: false, since: null};
+  state = say.blank(); area = alert = replay = warned = null; tab = 'now'; drive = {on: false, since: null}; codeAt = {find: false, code: null, query: ''};
   put($('live'), 'Pause'); render();
 };
 car.onStep = s => { step = s; render(); };
@@ -456,7 +464,7 @@ async function readAgain(){
   catch (e) { car.fail(e); }
 }
 const go = {
-  gotit: () => { alert = null; }, snapshot: openSnapshot, read: readAgain,
+  gotit: () => { alert = null; }, find: () => { codeAt.find = true; }, snapshot: openSnapshot, read: readAgain,
   play: () => { if (replay.t >= length(replay.trip)) seek(0); replay.playing = !replay.playing; playedAt = Date.now(); },
 };
 document.addEventListener('click', async e => {
@@ -464,20 +472,22 @@ document.addEventListener('click', async e => {
   if (!b) return;
   const d = b.dataset;
   if (d.do) go[d.do]();
-  else if (d.find) { search(d.find); $('find').value = query; $('content').scrollTop = 0; return; }
+  else if (d.show) { codeAt.code = d.show; codeAt.find = false; }
+  else if (d.find) { codeAt.find = true; paint(); search(d.find); $('find').value = d.find; $('content').scrollTop = 0; return; }
   else if (d.trip) openTrip(d.trip);
   else if (d.delete) { if (!confirm('Delete this trip from this device?')) return; await shelf.remove(d.delete); return refresh(); }
   else if (d.skip) seek(replay.t + +d.skip);
   else if (d.to) seek(+d.to);
-  else if (d.tab) { replay = null; area = null; tab = d.tab; }
+  else if (d.tab) { replay = null; area = null; tab = d.tab; codeAt = {find: false, code: null, query: ''}; }
   else if (d.area && ['now', 'area', 'codes'].includes(view()) && state.connected) { tab = 'now'; area = d.area === area && b.closest('#chips') ? null : d.area; }
   else return;
   render();
 });
-function search(text){ query = text; $('found').replaceChildren(); paint(); if ($('found').querySelectorAll('.hit').length === 1) $('found').querySelector('.hit').open = true; }
+function search(text){ codeAt.query = text; $('found').replaceChildren(); paint(); if ($('found').querySelectorAll('.hit').length === 1) $('found').querySelector('.hit').open = true; }
 $('content').addEventListener('toggle', e => { if (e.target.open && e.target.dataset.code) { learn(e.target.dataset.code); render(); } }, true);
 $('content').addEventListener('input', e => { if (e.target.id === 'find') return search(e.target.value); if (e.target.id === 'scrub') { replay.playing = false; seek(+e.target.value); } });
-$('back').onclick = () => { if (replay) { tab = replay.trip ? 'trips' : 'codes'; replay = null; } else area = null; render(); };
+$('back').onclick = () => { if (replay) { tab = replay.trip ? 'trips' : 'codes'; replay = null; } else if (view() !== 'codes') area = null; else if (codeAt.find) { codeAt.find = false; codeAt.query = ''; } else codeAt.code = null; render(); };
+$('seek').onclick = () => { codeAt.find = true; render(); };
 $('look').onclick = () => { area = say.AREA_OF[say.problems(state)[0]?.part] || null; if (!area) tab = 'codes'; render(); };
 $('passenger').onclick = () => { passenger = true; render(); };
 // A warning leaves by itself after a while, unless it was touched
