@@ -44,7 +44,7 @@ test('codes nobody listed do not blame the engine', () => {
 test('codes split into parts with a meaning each', () => {
   const texts = c => anatomy(c).map(p => p.text), means = c => anatomy(c).map(p => p.means);
   assert.deepEqual(texts('P0430'), ['P', '0', '4', '30']);
-  assert.deepEqual(means('P0430'), ['Engine and gearbox', 'Same on every car', 'Emissions controls', 'Catalyst 2 cleaned less than it should']);
+  assert.deepEqual(means('P0430'), ['Engine and gearbox', 'Same on every car', 'Emissions controls', 'Catalyst 2 efficiency']);
   assert.equal(means('P0301')[3], 'Cylinder 1 is misfiring');
   assert.match(means('P0999')[3], /Look it up/);
   for (const [code, who] of [['P1234', 'Set by the car maker'], ['C1201', 'Set by the car maker'], ['U0100', 'Same on every car'], ['P2135', 'Same on every car'], ['P3400', 'Depends on the code']]) {
@@ -92,7 +92,7 @@ test('codes are grouped by how soon they matter, and never said to wait unless l
   for (const [code, how] of Object.entries({P0301: 'soon', P0300: 'soon', P0217: 'soon', P0524: 'soon', P0562: 'soon', P0171: 'wait', P0430: 'wait', P0455: 'wait', P0128: 'wait', P0172: 'check', P0121: 'check', P0741: 'check', P0606: 'check', P1234: 'check', C1201: 'check', U0100: 'check', P2135: 'check'})) assert.equal(urgency(code), how, code);
   const s = {...blank(), codes: ['P0455', 'P0741', 'P0171', 'P0301'], values: {'01': {value: 1, text: 'On'}}};
   assert.deepEqual(storedCodes(s).map(p => p.key), ['P0301', 'P0741', 'P0455', 'P0171']);
-  const html = codesSheet(s); assert.match(html, /light is on/); assert.match(html, /Fix soon/); assert.match(html, /Have it checked/); assert.match(html, /Can wait/); assert.match(html, /Check first: fuel cap missing/);
+  const html = codesSheet(s); assert.match(html, /light is on/); assert.match(html, /Fix soon/); assert.match(html, /Have it checked/); assert.match(html, /Can wait/); assert.match(html, /Check the fuel cap first/);
   assert.deepEqual(codeLabels(s).filter(l => l.bad).map(l => [l.label, l.value]), [['Cylinder 1', 'P0301']]);
   assert.deepEqual(codeLabels({...s, codes: ['P0301', 'P0302', 'P0303']}).map(l => l.value), ['P0301 +2']);
   assert.match(codesSheet({...s, codes: ['P0524']}), /switch the engine off/);
