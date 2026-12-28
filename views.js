@@ -2,8 +2,8 @@
 import {READINGS, limitUsed, explain, partFor, anatomy, twin} from './readings.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
-export const AREA_OF = {coolant: 'engine', battery: 'engine', air: 'engine', throttle: 'engine', engine: 'engine', mix1: 'exhaust', mix2: 'exhaust', o2a: 'exhaust', o2b: 'exhaust', cat1: 'exhaust', cat2: 'exhaust', egr: 'exhaust', fuel: 'fuel', vapor: 'fuel', computer: 'cabin', pedal: 'cabin', light: 'cabin', adapter: 'cabin', speed: 'cabin'};
-const NAMES = {coolant: 'Coolant', battery: 'Battery', air: 'Air in', throttle: 'Throttle', engine: 'Engine', mix1: 'Mixture, side 1', mix2: 'Mixture, side 2', o2a: 'Oxygen after 1', o2b: 'Oxygen after 2', cat1: 'Catalyst 1', cat2: 'Catalyst 2', egr: 'EGR valve', fuel: 'Fuel', vapor: 'Fuel vapor', computer: 'Computer', pedal: 'Gas pedal', light: 'Light', adapter: 'Adapter', speed: 'Speed'};
+export const AREA_OF = {coolant: 'engine', battery: 'engine', air: 'engine', throttle: 'engine', engine: 'engine', mix1: 'exhaust', mix2: 'exhaust', o2a: 'exhaust', o2b: 'exhaust', cat1: 'exhaust', cat2: 'exhaust', egr: 'exhaust', exhaust: 'exhaust', gearbox: 'engine', fuel: 'fuel', vapor: 'fuel', computer: 'cabin', pedal: 'cabin', light: 'cabin', adapter: 'cabin', speed: 'cabin'};
+const NAMES = {coolant: 'Coolant', battery: 'Battery', air: 'Air in', throttle: 'Throttle', engine: 'Engine', mix1: 'Mixture, side 1', mix2: 'Mixture, side 2', o2a: 'Oxygen after 1', o2b: 'Oxygen after 2', cat1: 'Catalyst 1', cat2: 'Catalyst 2', egr: 'EGR valve', fuel: 'Fuel', vapor: 'Fuel vapor', computer: 'Computer', pedal: 'Gas pedal', light: 'Light', adapter: 'Adapter', speed: 'Speed', gearbox: 'Gearbox', exhaust: 'Exhaust'};
 
 // ---- Reading the state
 
@@ -36,7 +36,7 @@ export function problems(s){
 }
 
 export function headline(s){
-  const mph = num(s, '0D'), n = new Set(problems(s).map(p => p.part)).size;
+  const mph = num(s, '0D'), n = new Set(problems(s).map(p => p.part || p.key)).size;
   return [!running(s) ? 'Engine off.' : mph > 0 ? `Driving at ${Math.round(mph)} mph.` : 'Idling.',
     n === 1 ? 'One part needs a look.' : n ? n + ' parts need a look.' : s.codes === null ? '' : 'Nothing needs a look.', n > 0];
 }
@@ -49,17 +49,17 @@ const VALUE = {
   light: s => text(s, '01'), speed: s => text(s, '0D'), battery: volts, adapter: volts, engine: s => text(s, '0C'), fuel: s => text(s, '2F'),
   egr: s => text(s, '2C'), computer: s => text(s, '42'), mix1: s => text(s, '34') || text(s, '24'), mix2: s => text(s, '38'), o2a: s => text(s, '15'), o2b: s => text(s, '19'),
   cat1: s => text(s, '3C') || (used(s, 'cat1') === null ? undefined : percent(used(s, 'cat1')) + '% of limit'), cat2: s => text(s, '3D') || (used(s, 'cat2') === null ? undefined : percent(used(s, 'cat2')) + '% of limit'),
-  vapor: s => leaks(s) || text(s, '32'),
+  vapor: s => leaks(s) || text(s, '32'), gearbox: () => undefined, exhaust: () => undefined,
 };
 const LEFT = new Set(['coolant', 'air', 'throttle', 'pedal', 'light', 'speed', 'o2a', 'o2b', 'adapter']);
 const FEW = ['coolant', 'air', 'throttle', 'pedal', 'light', 'speed', 'cat2', 'battery', 'engine', 'fuel', 'vapor'];
 const MANY = [...FEW, 'mix1', 'mix2', 'o2a', 'o2b', 'egr', 'cat1', 'computer', 'adapter'];
 const IN = {
-  engine: ['coolant', 'air', 'throttle', 'manifold', 'battery', 'egr'], exhaust: ['mix2', 'cat2', 'o2b', 'egr', 'cat1', 'mix1', 'o2a'],
+  engine: ['coolant', 'air', 'throttle', 'manifold', 'battery', 'egr', 'gearbox'], exhaust: ['mix2', 'cat2', 'o2b', 'egr', 'cat1', 'mix1', 'o2a', 'exhaust'],
   fuel: ['purge', 'fuel', 'vapor'], cabin: ['computer', 'adapter', 'pedal', 'light'],
 };
 export function labels(s, view, area, wide){
-  const wrong = problems(s), bad = new Map(wrong.map(p => [p.part, p])), out = [];
+  const wrong = problems(s).filter(p => p.part), bad = new Map(wrong.map(p => [p.part, p])), out = [];
   const push = (part, anchor, left, label, value) => { if (value || bad.has(part)) out.push({part, anchor, left, label, value: value || '', bad: bad.has(part)}); };
   if (area) {
     for (const p of IN[area]) {
@@ -67,7 +67,7 @@ export function labels(s, view, area, wide){
       else if (p === 'purge') push(p, 'purge', false, 'Purge', text(s, '2E'));
       else if (p === 'vapor') push(p, 'vapor', true, 'Tank pressure', text(s, '32'));
       else if (p === 'coolant') push(p, 'coolant2', false, NAMES[p], VALUE[p](s));
-      else push(p, p, p !== 'light' && LEFT.has(p), p === 'light' ? 'Check-engine light' : NAMES[p], VALUE[p](s));
+      else push(p, p, p !== 'light' && LEFT.has(p), p === 'light' ? 'Check-engine light' : NAMES[p], VALUE[p](s) || bad.get(p)?.key);
     }
     return out;
   }
@@ -103,8 +103,8 @@ const ORDER = {
   misfire: [['Spark plug', 'on that cylinder'], ['Ignition coil', 'swap it and see if the code moves'], ['Fuel injector', 'if the first two are fine']],
 };
 const why = p => {
-  const list = p.part.startsWith('cat') ? ORDER.cat : p.kind === 'misfire' ? ORDER.misfire : null;
-  const about = p.part.startsWith('cat') ? '<p>This part cleans the exhaust. When the car last tested it, the result was too low.</p>' : '';
+  const list = p.part?.startsWith('cat') ? ORDER.cat : p.kind === 'misfire' ? ORDER.misfire : null;
+  const about = p.part?.startsWith('cat') ? '<p>This part cleans the exhaust. When the car last tested it, the result was too low.</p>' : '';
   return list ? `${about}<h3>Check in this order</h3><ol>${list.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ol>` : about || '<p>Search for this code with your car’s model, or ask a shop to read it.</p>';
 };
 const card = (s, p) => `<details class="problem"><summary><b>${p.kind === 'code' || p.kind === 'misfire' ? esc(p.key) : 'Now'}</b><span>${esc(p.title)}</span><em>See why</em></summary>${why(p)}</details>`;
@@ -163,7 +163,10 @@ const breakdown = (s, code) => {
 export function codesSheet(s, wide){
   if (s.codes === null) return '<h2 class="title">Codes</h2><p>Connect to your car to read its codes.</p>';
   const n = s.codes.length;
-  const list = problems(s).filter(p => s.codes.includes(p.key)).map(p => `<button class="code" data-area="${AREA_OF[p.part]}"><b>${esc(p.key)}</b><small>${s.permanent.includes(p.key) ? 'Permanent' : num(s, '01') ? 'Light is on' : 'Light is off'}</small><span>${esc(p.title)}</span></button>${breakdown(s, p.key)}`).join('');
+  const list = problems(s).filter(p => s.codes.includes(p.key)).map(p => {
+    const inside = `<b>${esc(p.key)}</b><small>${s.permanent.includes(p.key) ? 'Permanent' : num(s, '01') ? 'Light is on' : 'Light is off'}</small><span>${esc(p.title)}</span>`;
+    return (p.part ? `<button class="code" data-area="${AREA_OF[p.part]}">${inside}</button>` : `<div class="code">${inside}<span class="off">Not on the drawing</span></div>`) + breakdown(s, p.key);
+  }).join('');
   const later = s.pending.filter(c => !s.codes.includes(c)).map(c => `<p><b>${esc(c)}</b> seen once, not confirmed yet: ${esc(explain(c))}.</p>`).join('');
   const leak = used(s, 'leak');
   return `<h2 class="title">${n ? n + ' stored code' + (n > 1 ? 's' : '') : 'No stored codes'}</h2>${list}${later}${s.snapshot ? `<button data-do="snapshot">See the moment ${esc(s.snapshot.code)} was saved</button>` : ''}${tests(s)}${meter('Fuel vapor leak', leak)}<button data-do="read">Read codes again</button>`;

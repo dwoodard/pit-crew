@@ -141,16 +141,24 @@ const KNOWN = {
   P0171: 'Side 1 is running lean', P0174: 'Side 2 is running lean', P0172: 'Side 1 is running rich', P0175: 'Side 2 is running rich',
   P0128: 'The engine warms up too slowly', P0300: 'Several cylinders are misfiring', P0455: 'Large fuel vapor leak', P0442: 'Small fuel vapor leak', P0456: 'Very small fuel vapor leak',
 };
+// Every shared P-code from codes.json: its title, and the part it belongs to or null when that is not drawn
+let listed = new Map();
+export function useCodes(parts){
+  listed = new Map(Object.entries(parts).flatMap(([part, codes]) => Object.entries(codes).map(([code, title]) => [code, {title, part: part === 'none' ? null : part}])));
+}
+// Numbers each car maker gives its own meaning
+const MAKER = /^(P1|P3[0-3]|[BCU][12])/;
 export function explain(code){
   if (KNOWN[code]) return KNOWN[code];
   const m = code.match(/^P03(0[1-9]|1[0-2])$/);
-  return m ? 'Cylinder ' + Number(m[1]) + ' is misfiring' : 'The vehicle saved code ' + code;
+  if (m) return 'Cylinder ' + Number(m[1]) + ' is misfiring';
+  return listed.get(code)?.title || (MAKER.test(code) ? `The car maker’s own code ${code}. Look it up for your model.` : 'The vehicle saved code ' + code);
 }
 // The code split into its parts, each with its meaning: [{text, means}]
 const LETTER = {P: 'Engine and gearbox', C: 'Brakes and steering', B: 'Body and cabin', U: 'Wiring between computers'};
 const GROUP = {0: 'Fuel and air', 1: 'Fuel and air', 2: 'Fuel and air', 3: 'Ignition', 4: 'Emissions controls', 5: 'Speed and idle', 6: 'Computer', 7: 'Gearbox', 8: 'Gearbox', 9: 'Gearbox', A: 'Hybrid system', B: 'Hybrid system', C: 'Hybrid system'};
 export function anatomy(code){
-  const known = KNOWN[code] || /^P03(0[1-9]|1[0-2])$/.test(code);
+  const known = KNOWN[code] || listed.has(code) || /^P03(0[1-9]|1[0-2])$/.test(code);
   const fault = known ? explain(code) : 'The exact fault. Look it up for your model.';
   const who = /^(.0|P2)/.test(code) ? 'Same on every car' : /^(P1|[BCU][12])/.test(code) ? 'Set by the car maker' : 'Depends on the code';
   const start = [{text: code[0], means: LETTER[code[0]]}, {text: code[1], means: who}];
@@ -163,7 +171,9 @@ export function twin(code){
   const pair = TWINS.find(p => p.includes(code));
   return pair ? pair.find(c => c !== code) : null;
 }
+// The part of the drawing a code points at, or null. The patterns serve until the list has loaded
 export function partFor(code){
+  if (listed.has(code)) return listed.get(code).part;
   if (/^P042/.test(code)) return 'cat1';
   if (/^P043/.test(code)) return 'cat2';
   if (/^P010/.test(code)) return 'air';
@@ -179,5 +189,6 @@ export function partFor(code){
   if (/^P050[0-3]/.test(code)) return 'speed';
   if (/^P056/.test(code)) return 'battery';
   if (/^P06/.test(code)) return 'computer';
-  return 'engine';
+  if (/^P0[7-9]/.test(code)) return 'gearbox';
+  return /^P0[0-3]/.test(code) ? 'engine' : null;
 }
