@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {decode, parseCodes, parseTests, limitUsed, parseSoftware, explain, partFor, anatomy, twin} from '../readings.js';
+import {AREA_OF, blank, labels, codesSheet, headline, nowSheet} from '../views.js';
+import {readFileSync} from 'node:fs';
+import {decode, parseCodes, parseTests, limitUsed, parseSoftware, explain, partFor, anatomy, twin, useCodes} from '../readings.js';
 
 test('decodes readings the car really sent', () => {
   for (const [id, reply, text] of [['0C', '41 0C 0A F8', '702 rpm'], ['05', '41 05 78', '176 °F'], ['0D', '41 0D 4A', '46 mph'], ['10', '41 10 08 96', '21.98 g/s'],
@@ -35,6 +37,10 @@ test('codes point at a part', () => {
   assert.equal(partFor('P0430'), 'cat2'); assert.equal(partFor('P0420'), 'cat1'); assert.equal(partFor('P0304'), 'engine');
   assert.equal(explain('P0304'), 'Cylinder 4 is misfiring'); assert.match(explain('P1234'), /P1234/);
 });
+test('codes nobody listed do not blame the engine', () => {
+  assert.equal(partFor('P1234'), null); assert.equal(partFor('C1201'), null); assert.equal(partFor('P0700'), 'gearbox');
+  assert.match(explain('P1234'), /car maker/);
+});
 test('codes split into parts with a meaning each', () => {
   const texts = c => anatomy(c).map(p => p.text), means = c => anatomy(c).map(p => p.means);
   assert.deepEqual(texts('P0430'), ['P', '0', '4', '30']);
@@ -45,4 +51,21 @@ test('codes split into parts with a meaning each', () => {
     assert.equal(texts(code).length, 3); assert.equal(means(code)[1], who);
   }
   assert.equal(twin('P0430'), 'P0420'); assert.equal(twin('P0171'), 'P0174'); assert.equal(twin('P0301'), null);
+});
+
+// Last, because the list stays loaded
+test('the full list gives every shared P-code a title and a known part', () => {
+  const all = JSON.parse(readFileSync(new URL('../codes.json', import.meta.url)));
+  useCodes(all);
+  assert.ok(Object.values(all).reduce((n, codes) => n + Object.keys(codes).length, 0) > 7000);
+  for (const part in all) assert.ok(part === 'none' || AREA_OF[part], part);
+  for (const [code, part] of Object.entries({P0101: 'air', P0118: 'coolant', P0121: 'throttle', P2136: 'throttle', P2122: 'pedal', P0131: 'mix1', P0174: 'mix2', P0141: 'o2a', P0132: 'mix1', P0138: 'o2a', P0152: 'mix2', P012A: 'air', P008A: 'fuel', P0157: 'o2b', P0205: 'engine', P0340: 'engine', P0401: 'egr', P0411: 'exhaust', P0420: 'cat1', P0430: 'cat2', P0455: 'vapor', P0463: 'fuel', P0500: 'speed', P0562: 'battery', P0606: 'computer', P0650: 'light', P0741: 'gearbox', P2002: 'exhaust', P26D9: 'coolant', P2775: 'gearbox', P0A80: null, P0534: null}))
+    assert.equal(partFor(code), part, code);
+  assert.equal(explain('P0420'), 'Catalyst 1 cleaned less than it should'); assert.match(explain('P0741'), /Torque Converter/); assert.match(anatomy('P0741')[3].means, /Torque Converter/);
+});
+test('screens hold up with a code that is not drawn', () => {
+  const s = {...blank(), codes: ['P1234', 'P0741']};
+  assert.deepEqual(labels(s, 'now', null, false).map(l => [l.part, l.value]), [['gearbox', 'P0741']]);
+  assert.match(codesSheet(s), /Not on the drawing/); assert.doesNotMatch(codesSheet(s), /undefined/);
+  assert.match(headline(s)[1], /^2 parts/); assert.match(nowSheet(s, true), /P1234/);
 });

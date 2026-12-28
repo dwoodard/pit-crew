@@ -1,6 +1,6 @@
 // One screen that changes with the moment. The vehicle never leaves; the sheet below it carries the detail.
 import {draw, Camera, ALL, el} from './drawing.js';
-import {READINGS, FAST, decode, parseCodes, parseTests, parseSoftware} from './readings.js';
+import {READINGS, FAST, decode, parseCodes, parseTests, parseSoftware, useCodes} from './readings.js';
 import {identify, readSupported, partsFrom, choose} from './vehicle.js';
 import {drivingNext, Alerts} from './mode.js';
 import {History, graph} from './history.js';
@@ -75,7 +75,7 @@ function render(){
 function paint(){
   const v = view(), s = shown(), first = v === 'landing' && !s && !car.known(), body = document.body;
   const problem = v === 'alert' ? alert : null;
-  const place = v === 'area' ? area : problem ? say.AREA_OF[problem.part] : v === 'codes' && s?.codes?.length ? say.AREA_OF[say.problems(s).find(p => s.codes.includes(p.key))?.part] || 'whole' : first ? 'landing' : 'whole';
+  const place = v === 'area' ? area : problem ? say.AREA_OF[problem.part] || 'whole' : v === 'codes' && s?.codes?.length ? say.AREA_OF[say.problems(s).find(p => s.codes.includes(p.key))?.part] || 'whole' : first ? 'landing' : 'whole';
   body.dataset.view = v; body.dataset.place = place;
   body.classList.toggle('first', first); body.classList.toggle('asleep', !state.connected && !replay && !first);
 
@@ -116,7 +116,7 @@ function paint(){
   if (slot.width < 40 || slot.height < 40) return;
   const before = camera.goal, moved = camera.aim(place, slot, !still.matches && lastView !== '');
   const wanted = v === 'now' || v === 'area' || v === 'replay' ? say.labels(s, v, place === 'whole' ? null : place, slot.width > 620 && slot.height > 600)
-    : v === 'alert' || v === 'codes' ? say.labels(s, v, null, false).filter(l => problem ? l.part === problem.part : l.bad)
+    : v === 'alert' || v === 'codes' ? say.labels(s, v, null, false).filter(l => problem ? l.part === problem.part : l.bad && (place === 'whole' || say.AREA_OF[l.part] === place))
     : v === 'landing' && s ? say.labels(s, v, null, false).filter(l => l.bad).map(l => ({...l, label: 'Last time'})) : [];
   tag(wanted, place !== 'whole');
   if (camera.goal !== before) {
@@ -181,7 +181,7 @@ function tag(wanted, close){
 function settle(slot){
   const place = document.body.dataset.place, edge = [camera.spot([700, 664])[0], camera.spot([700, 236])[0]], roomy = slot.width > 620;
   // Close up, labels keep clear of the parts and the way back
-  const solid = place === 'whole' ? [] : [...$('vehicle').querySelectorAll('.airbox,.cell,.can,.canister,.valve,.sensor,.radiator,.wheelrim'), $('back')].map(e => e.getBoundingClientRect()).filter(r => r.width);
+  const solid = place === 'whole' ? [] : [...$('vehicle').querySelectorAll('.airbox,.cell,.can,.canister,.valve,.sensor,.radiator,.wheelrim,.case'), $('back')].map(e => e.getBoundingClientRect()).filter(r => r.width);
   for (const left of [true, false]) {
     let set = [...labels.values()].filter(l => l.left === left);
     const show = (l, on) => { for (const e of [l.b, l.line, l.dot]) e.toggleAttribute('hidden', !on); };
@@ -453,7 +453,7 @@ document.addEventListener('click', async e => {
 });
 $('content').addEventListener('input', e => { if (e.target.id === 'scrub') { replay.playing = false; seek(+e.target.value); } });
 $('back').onclick = () => { if (replay) { tab = replay.trip ? 'trips' : 'codes'; replay = null; } else area = null; render(); };
-$('look').onclick = () => { area = say.AREA_OF[say.problems(state)[0]?.part] || null; render(); };
+$('look').onclick = () => { area = say.AREA_OF[say.problems(state)[0]?.part] || null; if (!area) tab = 'codes'; render(); };
 $('passenger').onclick = () => { passenger = true; render(); };
 $('trips').onclick = () => { tab = 'trips'; render(); };
 for (const id of ['tools', 'tools2']) $(id).onclick = () => $('toolbox').showModal();
@@ -485,6 +485,7 @@ addEventListener('resize', () => { lastView = ''; render(); });
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', render);
 
 openTrips().then(async s => { shelf = s; trips = await s.all(); if (recorder && !recorder.trip) recorder.last = trips[0] || null; render(); });
+fetch('codes.json').then(r => r.json()).then(all => { useCodes(all); render(); }).catch(() => {});  // without it, codes still show with a general meaning
 paint();
 const asked = new URLSearchParams(location.search).get('demo');
 if (asked !== null) startDemo(SCENES[asked] ? asked : 'drive');

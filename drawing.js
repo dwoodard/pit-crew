@@ -80,6 +80,14 @@ export function draw(svg, kind, parts, cylinders){
     pipe(p, 'ex', 'M430 440C470 440 470 470 520 470');
     pipe(p, 'ex', 'M520 470L1120 470C1170 470 1150 560 1200 560L1312 560');
   }
+  if (parts.exhaust) at.exhaust = [520, 470];
+  if (parts.engine) {
+    const p = group('gearbox', 'engine');  // shown only when a code points at it
+    ring(p, 468, 348, 56);
+    box(p, 'case', 436, 312, 64, 72, 10); path(p, 'teeth', 'M468 326L468 370M452 334L484 362M452 362L484 334');
+    dot(p, 'hub', 468, 348, 15);
+    at.gearbox = [468, 316];
+  }
   if (parts.egr) {
     const p = group('egr', 'exhaust');
     path(p, 'thin ex', `M416 392L416 344C416 326 404 326 390 326L${ax + 22} 326C${ax + 4} 326 ${ax} 338 ${ax} 362`);
