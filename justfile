@@ -25,6 +25,10 @@ scan:
 tag:
     @python3 tools/config.py
 
+# Give the app a new version before publishing, so browsers do not mix old and new files
+version n:
+    @perl -pi -e 's/<small>v\d+</<small>v{{n}}</; s/\?v=\d+/?v={{n}}/g' index.html
+
 # Run the tests
 test:
     node --test tests/*.test.mjs

@@ -29,6 +29,10 @@ Run `just` to list the commands. `just dev` serves the app, `just demo` opens it
 | `codes.json` | Title and part of every shared P-code, made by `tools/codes.py` from [OBDex](https://github.com/foerbsnavi/OBDex) (CC0) |
 | `details/` | What each code means, its causes and signs, loaded when a code is opened. Same source |
 
+### Publishing a change
+
+Run `just version 14` (the next number) with every change that is published. It puts the number in every file address, so browsers do not run new files with old ones.
+
 ### Users and trips
 
 `just dev` keeps users and trips in `pitcrew.db` (SQLite, not in git). Without a user, trips belong to the guest. "Save as a user" on the Trips tab creates one and moves the guest's trips to it. There are no passwords, because this is for local development. `just trips` lists what is saved. The published site has no server, so it keeps trips in the browser and has no users.
