@@ -17,14 +17,8 @@
 <p id="step2" class="step"><i>2</i><b>Turn it on</b><span>key or start button</span></p>
 </div>
 <div id="stage">
-<div id="demobar" hidden>
-<b>Demo</b>
-<select id="scene" aria-label="Demo situation"></select>
-<button id="drop">Drop</button>
-<button id="leave">Leave</button>
-</div>
 <header>
-<p id="brand"><b>Pit Crew</b> <small>v10</small><span id="dot" hidden></span><span id="name"></span></p>
+<p id="brand"><b>Pit Crew</b> <small>v10</small><span id="dot" hidden></span><span id="name"></span><button id="demotag" aria-label="Demo controls" hidden>Demo</button></p>
 <button id="back" hidden>Whole car</button>
 <h1 id="headline" aria-live="polite"><span id="now"></span> <button id="look"></button></h1>
 </header>
@@ -52,6 +46,7 @@
 </nav>
 </section>
 <dialog id="toolbox" aria-label="Tools">
+<div id="demobar" class="row" hidden><select id="scene" aria-label="Demo situation"></select><button id="drop">Drop connection</button><button id="leave">Leave demo</button></div>
 <div class="row"><button class="c" id="live" disabled>Pause</button><button class="c" id="codes" disabled>Read codes</button><button id="closetools">Close</button></div>
 <div class="row"><input id="cmd" placeholder="Command" aria-label="Command" autocapitalize="characters" autocorrect="off"><button class="c" id="send" disabled>Send</button></div>
 <pre id="log"></pre>
