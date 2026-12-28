@@ -6,6 +6,7 @@ import {Alerts} from './mode.js';
 import {History, graph} from './history.js';
 import {Recorder, openTrips, openLocal, sampleAt, length} from './trips.js';
 import {demoDevice, demoTrips, SCENES} from './demo.js';
+import {Dial, ease, peak, trace, beats, glow} from './gauge.js';
 import {useTag} from './shop.js';
 import {AMAZON_TAG} from './config.js';
 import * as say from './views.js';
@@ -134,7 +135,7 @@ function paint(){
   if (turned) $('content').scrollTop = 0;
 
   // The vehicle
-  const parts = v === 'connecting' && !state.parts ? null : first ? ALL : s ? s.parts : null, kind = s?.vehicle?.kind || (first || !s ? 'car' : 'unknown');
+  const parts = v === 'connecting' && !state.parts ? null : first ? ALL : s ? s.parts : null, kind = s?.vehicle?.kind || (first || !s ? 'car' : list()[0]?.kind || 'unknown');
   const key = JSON.stringify([kind, parts, s?.vehicle?.cylinders, first]);
   if (key !== sceneKey) {
     sceneKey = key; scene = draw($('vehicle'), kind, parts, s?.vehicle?.cylinders);
@@ -289,9 +290,14 @@ function charts(){
 // ---- Driving
 
 function driving(s){
+  const on = say.running(s), style = getComputedStyle(document.body);
+  inks = {revs: style.getPropertyValue('--ink').trim(), throttle: style.getPropertyValue('--air').trim()};
   put($('mph'), String(Math.round(say.num(s, '0D') || 0)));
-  put($('rpm'), (say.text(s, '0C') || '').replace(' rpm', '')); put($('cool'), (say.text(s, '05') || '').replace(' °F', '°')); put($('volt'), s.volts ? s.volts.toFixed(1) : '');
-  for (const id of ['rpm', 'cool', 'volt']) $(id).parentElement.hidden = !$(id).textContent;
+  $('dial').classList.toggle('off', !on); $('rpmunit').hidden = !on; $('feed').classList.toggle('off', !on);
+  if (!on) put($('rpm'), s.ids.size ? 'Engine off' : 'Waiting for the car. Turn the key on.');
+  put($('gas'), say.text(s, '11') || '–'); put($('load'), say.text(s, '04') || '–'); put($('flow'), say.text(s, '10') || '–');
+  put($('tank'), say.text(s, '2F') || ''); put($('cool'), (say.text(s, '05') || '').replace(' °F', '°')); put($('volt'), s.volts ? s.volts.toFixed(1) : '');
+  for (const id of ['cool', 'volt', 'tank']) $(id).parentElement.hidden = !$(id).textContent;
   const found = say.problems(s), show = warned && found.find(p => p.key === warned.key);
   $('warning').hidden = !show; $('calm').hidden = !!show;
   if (show) {
@@ -353,9 +359,11 @@ async function read(id, s){
   s.got++;
   if (id === 'ATRV') { const v = parseFloat(await car.send('ATRV')); if (v > 0) s.volts = v; return; }
   const reply = await car.send('01' + id), got = decode(id, reply);
-  if (!got) return;
+  // No answer twice in a row: the car went to sleep, so the last number is no longer true
+  if (!got) { if (FAST.includes(id) && (s.missed[id] = (s.missed[id] || 0) + 1) > 1) delete s.values[id]; return; }
   s.values[id] = got;
   if (id === '01') { const seen = reply.replace(/\s/g, '').slice(4, 6); if (s.lamp && s.lamp !== seen) s.recheck = true; s.lamp = seen; }
+  s.missed[id] = 0;
   if (s === state) history.add(id, got.value, Date.now());
 }
 async function readCodes(s){
@@ -395,11 +403,26 @@ function watch(){
   render();
 }
 
+const rest = ms => new Promise(r => setTimeout(r, ms));
+// With the key off the car answers nothing. Show the voltage and keep asking until it wakes up
+async function wake(s, go){
+  s.ready = true;
+  while (!s.ids.size) {
+    await read('ATRV', s); if (!go()) return;
+    render(); await rest(1500); if (!go()) return;
+    const ids = await readSupported(car.send); if (!go()) return;
+    s.ids = ids;
+  }
+  s.parts = partsFrom(s.ids); render();
+  await readCodes(s);
+}
+
 async function poll(mine){
-  const s = state, fast = FAST.filter(has), slow = ['ATRV', ...Object.keys(READINGS).filter(i => !FAST.includes(i) && has(i))];
-  const go = () => mine === session && s === state;
+  const s = state, go = () => mine === session && s === state;
+  if (!s.ids.size) { await wake(s, go); if (!go()) return; }
+  const fast = FAST.filter(has), slow = ['ATRV', ...Object.keys(READINGS).filter(i => !FAST.includes(i) && has(i))];
   let n = 0, tested = Date.now();
-  if (!s.ready) {
+  if (!s.known) {
     for (const id of [...fast, ...slow]) { await read(id, s); if (!go()) return; render(); }
     s.ready = true; watch();
     await readTests(s); if (!go()) return;
@@ -407,12 +430,14 @@ async function poll(mine){
     s.software = parseSoftware(await car.send('0904'));
     const v = await identify(car.send, memory(), demo ? async () => demo.demo.vehicle : undefined, s.ids);
     if (s !== state) return;
-    s.vehicle = v; kinds();
+    s.vehicle = v; s.known = true; kinds();
     alerts.accept(say.problems(s).map(p => p.key)); watching = true;
     watch();
   }
   while (go()) {
-    for (const id of [...fast, slow[n % slow.length], slow[(n + 1) % slow.length]]) { await read(id, s); if (!go()) return; watch(); }
+    const others = [...fast, slow[n % slow.length], slow[(n + 1) % slow.length]];
+    // The driving screen asks for engine speed every other time, so revving shows at once
+    for (const id of dash && has('0C') ? others.slice(1).flatMap(i => ['0C', i]) : others) { await read(id, s); if (!go()) return; watch(); }
     n += 2;
     if (s.recheck || Date.now() - tested > 300000) { s.recheck = false; tested = Date.now(); await readCodes(s); await readTests(s); await readSnapshot(s); if (!go()) return; watch(); }
   }
@@ -434,7 +459,7 @@ async function start(){
     s.ids = await readSupported(car.send);
     if (state !== s) return;
     s.parts = partsFrom(s.ids); render();
-    await readCodes(s);
+    if (s.ids.size) await readCodes(s);
     if (state === s) setLive(true);
   } catch (e) { if (state === s) car.fail(e); }  // a reply that fails after a disconnect does not matter
 }
@@ -534,11 +559,36 @@ $('scene').onchange = () => { $('toolbox').close(); startDemo($('scene').value);
 $('drop').onclick = () => { $('toolbox').close(); demo.drop(); };
 $('leave').onclick = () => { $('toolbox').close(); reset(); demo = null; $('demobar').hidden = true; render(); };
 
+// ---- Moving parts, drawn on every frame
+
+const dial = new Dial($('tach')), now = {rpm: 0, gas: 0, load: 0, flow: 0, top: 3000};
+let inks = {}, airTop = 60, round = 0, wrote = 0;
+function gauges(dt){
+  const t = Date.now(), n = id => say.num(state, id) || 0, on = say.running(state), step = (k, goal, time) => now[k] = still.matches ? goal : ease(now[k], goal, dt, time);
+  const revs = history.get('0C'), top = peak(revs, t);
+  dial.show(step('rpm', n('0C')), top);
+  if (on && t - wrote >= 100) { wrote = t; put($('rpm'), (Math.round(now.rpm / 10) * 10).toLocaleString('en-US')); }  // digits that change faster cannot be read
+  put($('peak'), top ? 'Peak ' + (Math.round(top / 10) * 10).toLocaleString('en-US') + ' rpm' : '');
+  airTop = Math.max(airTop, n('10'));  // cars differ, so the scale grows with the most air seen
+  for (const [k, goal] of [['gas', n('11')], ['load', n('04')], ['flow', n('10') / airTop * 100]]) $(k + 'bar').style.transform = `scaleX(${(step(k, goal) / 100).toFixed(3)})`;
+  trace($('trace'), revs, history.get('11'), t, step('top', Math.max(3000, (top || 0) * 1.1), 300), inks);
+}
+// Cylinders light up in turn and the engine warms in color with its speed
+function firing(dt, s){
+  const rpm = s && say.num(s, '0C') || 0, all = scene.g.querySelectorAll('.cylinder');
+  round = (round + dt / 1000 * beats(rpm)) % 1;
+  all.forEach((c, i) => c.style.setProperty('--fire', rpm ? glow(round, i, all.length).toFixed(2) : 0));
+  scene.g.style.setProperty('--heat', Math.min(60, rpm / 100).toFixed(0));
+}
+
 // Air and exhaust move faster as the engine works harder
 let offset = 0, last = 0;
 function frame(t){
   const dt = Math.min(50, t - last); last = t;
   if (scene.effort && !still.matches && document.body.dataset.view !== 'landing') { offset -= dt * .06 * scene.effort; scene.g.style.setProperty('--shift', offset.toFixed(1)); }
+  const v = document.body.dataset.view;
+  if (v === 'driving') gauges(dt);
+  if (scene.g && !still.matches) firing(dt, ['now', 'area', 'driving', 'replay'].includes(v) ? shown() : null);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

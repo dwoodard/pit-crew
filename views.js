@@ -8,7 +8,7 @@ const NAMES = {coolant: 'Coolant', battery: 'Battery', air: 'Air in', throttle: 
 
 // ---- Reading the state
 
-export const blank = () => ({connected: false, ready: false, got: 0, ids: new Set(), parts: null, vehicle: null, values: {}, volts: null, codes: null, pending: [], permanent: [], tests: {}, isCan: true, software: null, snapshot: null});
+export const blank = () => ({connected: false, ready: false, got: 0, ids: new Set(), parts: null, vehicle: null, values: {}, volts: null, codes: null, pending: [], permanent: [], tests: {}, isCan: true, software: null, snapshot: null, known: false, missed: {}});
 export const text = (s, id) => s.values[id]?.text;
 export const num = (s, id) => s.values[id]?.value;
 export const running = s => num(s, '0C') > 0;
