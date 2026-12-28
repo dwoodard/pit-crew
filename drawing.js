@@ -49,8 +49,7 @@ export function draw(svg, kind, parts, cylinders){
   const at = {speed: [1030, 640]}, live = {}, part = {};
   const group = (name, area) => part[name] = el('g', {class: 'part ' + name, 'data-part': name, 'data-area': area}, g);
   const pipe = (p, cls, d) => { path(p, 'pipe ' + cls, d); path(p, 'flow ' + cls, d); };
-  const ring = (p, x, y, r) => { for (const k of [1, 1.3]) dot(p, 'ring', x, y, r * k); };
-  if (!parts) return {g, at, live, part};
+  if (!parts) return {g, at, live, part, pulse(){}};
   const two = parts.banks === 2, ax = two ? 314 : 262;
 
   // Lines that run underneath
@@ -68,7 +67,6 @@ export function draw(svg, kind, parts, cylinders){
   }
   if (parts.vapor) {
     const p = group('vapor', 'fuel');
-    ring(p, 1087, 356, 54);
     box(p, 'canister', 1060, 322, 54, 68, 10);
     path(p, 'thin fuel', 'M1076 338L1098 338M1076 356L1098 356M1076 374L1098 374');
     dot(p, 'valve fuel', 560, 296, 9);
@@ -83,7 +81,6 @@ export function draw(svg, kind, parts, cylinders){
   if (parts.exhaust) at.exhaust = [520, 470];
   if (parts.engine) {
     const p = group('gearbox', 'engine');  // shown only when a code points at it
-    ring(p, 468, 348, 56);
     box(p, 'case', 436, 312, 64, 72, 10); path(p, 'teeth', 'M468 326L468 370M452 334L484 362M452 362L484 334');
     dot(p, 'hub', 468, 348, 15);
     at.gearbox = [468, 316];
@@ -91,13 +88,11 @@ export function draw(svg, kind, parts, cylinders){
   if (parts.egr) {
     const p = group('egr', 'exhaust');
     path(p, 'thin ex', `M416 392L416 344C416 326 404 326 390 326L${ax + 22} 326C${ax + 4} 326 ${ax} 338 ${ax} 362`);
-    ring(p, 365, 326, 30);
     dot(p, 'valve ex', 365, 326, 12); path(p, 'plate', 'M357 326L373 326');
     at.egr = [365, 326];
   }
   if (parts.coolant) {
     const p = group('coolant', 'engine');
-    ring(p, 161, 450, 60);
     box(p, 'radiator', 152, 338, 18, 224, 4);
     path(p, 'fins', 'M152 366L170 366M152 394L170 394M152 422L170 422M152 450L170 450M152 478L170 478M152 506L170 506M152 534L170 534');
     at.coolant = [162, 540]; at.coolant2 = [162, 376];
@@ -121,7 +116,6 @@ export function draw(svg, kind, parts, cylinders){
   }
   if (parts.air) {
     const p = group('air', 'engine');
-    ring(p, 213, 584, 46);
     pipe(p, 'in', `M146 584L190 584M236 584C${ax - 14} 584 ${ax} 570 ${ax} 520L${ax} 362`);
     for (const y of [376, 426, 476]) path(p, 'runner', two ? `M297 ${y}L331 ${y}` : `M${ax} ${y}L308 ${y}`);
     box(p, 'airbox', 186, 562, 54, 44, 8);
@@ -129,7 +123,6 @@ export function draw(svg, kind, parts, cylinders){
   }
   if (parts.throttle) {
     const p = group('throttle', 'engine');
-    ring(p, ax, 538, 32);
     dot(p, 'valve in', ax, 538, 14);
     live.plate = el('line', {class: 'plate', x1: ax - 11, y1: 538, x2: ax + 11, y2: 538}, p);
     live.plateAt = [ax, 538];
@@ -137,25 +130,22 @@ export function draw(svg, kind, parts, cylinders){
   }
   if (parts.catalyst || parts.exhaust) for (const [name, x] of two ? [['cat2', 196], ['cat1', 400]] : [['cat1', 400]]) {
     const p = group(name, 'exhaust');
-    ring(p, x + 16, 434, 60);
     box(p, 'can', x, 392, 32, 84, 10);
     at[name] = [x + 16, 412];
   }
   if (parts.sensors) for (const [name, x, y, shown] of [['mix2', 188, 404, two], ['o2b', 212, 500, two], ['mix1', 440, 404, true], ['o2a', 470, 452, true]]) if (shown) {
     const p = group(name, 'exhaust');
-    ring(p, x, y, 26); dot(p, 'sensor', x, y, 9);
+    dot(p, 'sensor', x, y, 9);
     at[name] = [x, y];
   }
   {
     const p = group('battery', 'engine');
-    ring(p, 244, 304, 50);
     box(p, 'cell', 214, 276, 60, 56, 7);
     path(p, 'signs', 'M232 318L250 318M241 309L241 327M241 282L241 300');
     at.battery = [250, 277];
   }
   if (parts.computer) {
     const p = group('computer', 'cabin');
-    ring(p, 474, 267, 40);
     box(p, 'cell', 452, 244, 44, 46, 6); path(p, 'signs', 'M462 256L486 256M462 267L486 267M462 278L486 278');
     at.computer = [474, 267];
   }
@@ -173,13 +163,27 @@ export function draw(svg, kind, parts, cylinders){
     box(a, 'plug', 532, 566, 26, 18, 4);
     at.adapter = [545, 566];
   }
-  return {g, at, live, part};
+  // Where a pulse sits, and how wide it is, when a part has a problem. Drawn last so nothing covers it
+  const middle = {coolant: [161, 450], engine: [314, 426, 112], battery: [244, 304], cat1: [416, 434], cat2: [212, 434], fuel: [912, 450, 110], light: [636, 515], exhaust: [800, 470], gearbox: [468, 348], vapor: [1087, 356], speed: [1030, 640]};
+  const layer = el('g', {class: 'pulses'}, g);
+  let shown = '';
+  const pulse = names => {
+    if (names.join() === shown) return;  // the same ones keep their rhythm
+    shown = names.join(); layer.replaceChildren();
+    for (const name of names) {
+      const [x, y, r = 66] = middle[name] || at[name] || [];
+      if (x === undefined) continue;
+      const p = el('g', {class: 'pulse-at', 'data-part': name}, layer);
+      dot(p, 'glow', x, y, r * .62); dot(p, 'beat', x, y, r); dot(p, 'beat', x, y, r);
+    }
+  };
+  return {g, at, live, part, pulse};
 }
 
 // ---- Camera. The drawing fills the window, and the view box decides what part of it is seen.
 
-// Areas of the vehicle, nose-left: [front, back, passenger side, driver's side]
-export const AREAS = {whole: [128, 1316, 214, 686], engine: [122, 506, 222, 678], exhaust: [122, 546, 222, 678], fuel: [820, 1140, 222, 678], cabin: [462, 716, 222, 678], landing: [128, 664, 190, 710]};
+// What the camera can frame, nose-left: [front, back, passenger side, driver's side]
+export const AREAS = {whole: [128, 1316, 214, 686], landing: [128, 664, 190, 710]};
 
 export class Camera {
   constructor(svg){ this.svg = svg; this.now = this.goal = null; this.run = 0; }
