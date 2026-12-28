@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {decode, parseCodes, parseTests, limitUsed, parseSoftware, explain, partFor} from '../readings.js';
+import {decode, parseCodes, parseTests, limitUsed, parseSoftware, explain, partFor, anatomy, twin} from '../readings.js';
 
 test('decodes readings the car really sent', () => {
   for (const [id, reply, text] of [['0C', '41 0C 0A F8', '702 rpm'], ['05', '41 05 78', '176 °F'], ['0D', '41 0D 4A', '46 mph'], ['10', '41 10 08 96', '21.98 g/s'],
@@ -34,4 +34,15 @@ test('snapshot, pressure, software and unfinished tests', () => {
 test('codes point at a part', () => {
   assert.equal(partFor('P0430'), 'cat2'); assert.equal(partFor('P0420'), 'cat1'); assert.equal(partFor('P0304'), 'engine');
   assert.equal(explain('P0304'), 'Cylinder 4 is misfiring'); assert.match(explain('P1234'), /P1234/);
+});
+test('codes split into parts with a meaning each', () => {
+  const texts = c => anatomy(c).map(p => p.text), means = c => anatomy(c).map(p => p.means);
+  assert.deepEqual(texts('P0430'), ['P', '0', '4', '30']);
+  assert.deepEqual(means('P0430'), ['Engine and gearbox', 'Same on every car', 'Emissions controls', 'Catalyst 2 cleaned less than it should']);
+  assert.equal(means('P0301')[3], 'Cylinder 1 is misfiring');
+  assert.match(means('P0999')[3], /Look it up/);
+  for (const [code, who] of [['P1234', 'Set by the car maker'], ['C1201', 'Set by the car maker'], ['U0100', 'Same on every car'], ['P2135', 'Same on every car'], ['P3400', 'Depends on the code']]) {
+    assert.equal(texts(code).length, 3); assert.equal(means(code)[1], who);
+  }
+  assert.equal(twin('P0430'), 'P0420'); assert.equal(twin('P0171'), 'P0174'); assert.equal(twin('P0301'), null);
 });

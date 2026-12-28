@@ -1,5 +1,5 @@
 // What each screen says. Turns the current readings into labels and text, and does not touch the page.
-import {READINGS, limitUsed, explain, partFor} from './readings.js';
+import {READINGS, limitUsed, explain, partFor, anatomy, twin} from './readings.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
 export const AREA_OF = {coolant: 'engine', battery: 'engine', air: 'engine', throttle: 'engine', engine: 'engine', mix1: 'exhaust', mix2: 'exhaust', o2a: 'exhaust', o2b: 'exhaust', cat1: 'exhaust', cat2: 'exhaust', egr: 'exhaust', fuel: 'fuel', vapor: 'fuel', computer: 'cabin', pedal: 'cabin', light: 'cabin', adapter: 'cabin', speed: 'cabin'};
@@ -67,7 +67,7 @@ export function labels(s, view, area, wide){
       else if (p === 'purge') push(p, 'purge', false, 'Purge', text(s, '2E'));
       else if (p === 'vapor') push(p, 'vapor', true, 'Tank pressure', text(s, '32'));
       else if (p === 'coolant') push(p, 'coolant2', false, NAMES[p], VALUE[p](s));
-      else push(p, p, LEFT.has(p), p === 'light' ? 'Check-engine light' : NAMES[p], VALUE[p](s));
+      else push(p, p, p !== 'light' && LEFT.has(p), p === 'light' ? 'Check-engine light' : NAMES[p], VALUE[p](s));
     }
     return out;
   }
@@ -76,7 +76,7 @@ export function labels(s, view, area, wide){
   for (const p of wrong) list.add(p.part);
   for (const p of list) {
     const code = bad.get(p)?.kind === 'code' || bad.get(p)?.kind === 'misfire' ? bad.get(p).key : null;
-    push(p, p, LEFT.has(p), p === 'vapor' && leaks(s) ? 'Leak tests' : NAMES[p], code && !wide ? code : VALUE[p](s) || code);
+    push(p, p === 'light' ? 'dash' : p, LEFT.has(p), p === 'vapor' && leaks(s) ? 'Leak tests' : NAMES[p], code && !wide ? code : VALUE[p](s) || code);
   }
   return out;
 }
@@ -150,10 +150,20 @@ export function alertSheet(s, p){
   return `<p class="new"><i></i>New problem<b>${p.kind === 'code' || p.kind === 'misfire' ? esc(p.key) : ''}</b></p><h2 class="title">${esc(p.title)}</h2>${body}<button class="main" data-do="gotit">Got it</button>`;
 }
 
+// How a stored code is built, and the codes related to it. Never sets open: that would reopen what the user closed.
+const breakdown = (s, code) => {
+  const parts = anatomy(code), other = twin(code), n = s.vehicle?.cylinders;
+  const strip = n && /^P03(0[1-9]|1[0-2])$/.test(code) ? `<p>Last two digits are the cylinder</p><div class="cylinders">${[...Array(n).keys()].map(i => {
+    const end = String(i + 1).padStart(2, '0');
+    return `<div class="${s.codes.includes('P03' + end) ? 'some' : ''}"><b>${end}</b></div>`;
+  }).join('')}</div>` : '';
+  const body = `<dl class="parts p${parts.length}">${parts.map(p => `<div><dt>${esc(p.text)}</dt><dd>${esc(p.means)}</dd></div>`).join('')}</dl>${other ? `<p>Same fault, other side: <b>${other}</b> ${esc(explain(other))}</p>` : ''}${strip}`;
+  return s.codes.length > 1 ? `<details class="anatomy"><summary>What ${esc(code)} means</summary>${body}</details>` : `<div class="anatomy">${body}</div>`;
+};
 export function codesSheet(s, wide){
   if (s.codes === null) return '<h2 class="title">Codes</h2><p>Connect to your car to read its codes.</p>';
   const n = s.codes.length;
-  const list = problems(s).filter(p => s.codes.includes(p.key)).map(p => `<button class="code" data-area="${AREA_OF[p.part]}"><b>${esc(p.key)}</b><small>${s.permanent.includes(p.key) ? 'Permanent' : num(s, '01') ? 'Light is on' : 'Light is off'}</small><span>${esc(p.title)}</span></button>`).join('');
+  const list = problems(s).filter(p => s.codes.includes(p.key)).map(p => `<button class="code" data-area="${AREA_OF[p.part]}"><b>${esc(p.key)}</b><small>${s.permanent.includes(p.key) ? 'Permanent' : num(s, '01') ? 'Light is on' : 'Light is off'}</small><span>${esc(p.title)}</span></button>${breakdown(s, p.key)}`).join('');
   const later = s.pending.filter(c => !s.codes.includes(c)).map(c => `<p><b>${esc(c)}</b> seen once, not confirmed yet: ${esc(explain(c))}.</p>`).join('');
   const leak = used(s, 'leak');
   return `<h2 class="title">${n ? n + ' stored code' + (n > 1 ? 's' : '') : 'No stored codes'}</h2>${list}${later}${s.snapshot ? `<button data-do="snapshot">See the moment ${esc(s.snapshot.code)} was saved</button>` : ''}${tests(s)}${meter('Fuel vapor leak', leak)}<button data-do="read">Read codes again</button>`;
