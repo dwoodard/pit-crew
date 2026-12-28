@@ -1,5 +1,6 @@
 // What each screen says. Turns the current readings into labels and text, and does not touch the page.
 import {READINGS, limitUsed, explain, partFor, anatomy, twin} from './readings.js';
+import {partLink} from './shop.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
 export const AREA_OF = {coolant: 'engine', battery: 'engine', air: 'engine', throttle: 'engine', engine: 'engine', mix1: 'exhaust', mix2: 'exhaust', o2a: 'exhaust', o2b: 'exhaust', cat1: 'exhaust', cat2: 'exhaust', egr: 'exhaust', exhaust: 'exhaust', gearbox: 'engine', fuel: 'fuel', vapor: 'fuel', computer: 'cabin', pedal: 'cabin', light: 'cabin', adapter: 'cabin', speed: 'cabin'};
@@ -98,16 +99,27 @@ const misfireRow = s => {
   const m = misfires(s);
   return m.length ? `<h3>Misfires per cylinder, recent drives</h3><div class="cylinders">${m.map((v, i) => `<div class="${v ? 'some' : ''}"><small>${i + 1}</small><b>${v}</b></div>`).join('')}</div>` : '';
 };
+// What to check, in order: [name, how, what to search for when it can be bought]
 const ORDER = {
-  cat: [['Exhaust leak', 'listen on a cold start'], ['Oxygen sensor after it', 'steady when warm'], ['The catalyst', 'costliest, so last']],
-  misfire: [['Spark plug', 'on that cylinder'], ['Ignition coil', 'swap it and see if the code moves'], ['Fuel injector', 'if the first two are fine']],
+  cat: [['Exhaust leak', 'listen on a cold start'], ['Oxygen sensor after it', 'steady when warm', 'downstream oxygen sensor'], ['The catalyst', 'costliest, so last', 'catalytic converter']],
+  misfire: [['Spark plug', 'on that cylinder', 'spark plugs'], ['Ignition coil', 'swap it and see if the code moves', 'ignition coil'], ['Fuel injector', 'if the first two are fine', 'fuel injector']],
+  before: [['Wiring and plug', 'look for damage near the exhaust'], ['Oxygen sensor before the catalyst', 'if the wiring is fine', 'upstream oxygen sensor']],
+  after: [['Wiring and plug', 'look for damage near the exhaust'], ['Oxygen sensor after the catalyst', 'if the wiring is fine', 'downstream oxygen sensor']],
+  thermostat: [['Coolant level', 'only with the engine cold'], ['Thermostat', 'may be stuck open', 'thermostat']],
+  charging: [['Battery terminals', 'clean and tight'], ['Alternator', 'about 13.2 to 14.8 V while running', 'alternator'], ['Battery', 'have it tested first', 'car battery']],
 };
-const why = p => {
-  const list = p.part?.startsWith('cat') ? ORDER.cat : p.kind === 'misfire' ? ORDER.misfire : null;
+const orderFor = p => p.part?.startsWith('cat') ? ORDER.cat : p.kind === 'misfire' ? ORDER.misfire
+  : /^P01(3[0-5]|5[0-5])$/.test(p.key) ? ORDER.before : /^P01(3[6-9]|4[01]|5[6-9]|6[01])$/.test(p.key) ? ORDER.after
+  : p.key === 'P0128' ? ORDER.thermostat : p.kind === 'battery' || p.key === 'P0562' ? ORDER.charging : null;
+// Links to parts only show when the car is standing still. Leave out s for no links.
+const why = (p, s) => {
+  const list = orderFor(p), link = part => s && !(num(s, '0D') > 0) ? partLink(s.vehicle, part) : null;
+  const buy = ([name, , part]) => link(part) ? `<a href="${esc(link(part))}" target="_blank" rel="sponsored noopener" aria-label="Find on Amazon: ${esc(name)}">Find on Amazon</a>` : '';
+  const note = list?.some(i => link(i[2])) ? '<p class="fine">Check that a part fits your car before you buy. As an Amazon Associate I earn from qualifying purchases.</p>' : '';
   const about = p.part?.startsWith('cat') ? '<p>This part cleans the exhaust. When the car last tested it, the result was too low.</p>' : '';
-  return list ? `${about}<h3>Check in this order</h3><ol>${list.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ol>` : about || '<p>Search for this code with your car’s model, or ask a shop to read it.</p>';
+  return list ? `${about}<h3>Check in this order</h3><ol>${list.map(i => `<li><b>${i[0]}</b><span>${i[1]}</span>${buy(i)}</li>`).join('')}</ol>${note}` : about || '<p>Search for this code with your car’s model, or ask a shop to read it.</p>';
 };
-const card = (s, p) => `<details class="problem"><summary><b>${p.kind === 'code' || p.kind === 'misfire' ? esc(p.key) : 'Now'}</b><span>${esc(p.title)}</span><em>See why</em></summary>${why(p)}</details>`;
+const card = (s, p) => `<details class="problem"><summary><b>${p.kind === 'code' || p.kind === 'misfire' ? esc(p.key) : 'Now'}</b><span>${esc(p.title)}</span><em>See why</em></summary>${why(p, s)}</details>`;
 const cards = (s, area) => problems(s).filter(p => !area || AREA_OF[p.part] === area).map(p => card(s, p)).join('');
 const tests = s => {
   const list = [['Sensor after catalyst 2', used(s, 'o2b')], ['Catalyst 2', used(s, 'cat2')], ['Sensor after catalyst 1', used(s, 'o2a')], ['Catalyst 1', used(s, 'cat1')]].filter(t => t[1] !== null);

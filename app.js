@@ -6,6 +6,8 @@ import {drivingNext, Alerts} from './mode.js';
 import {History, graph} from './history.js';
 import {Recorder, openTrips, sampleAt, length} from './trips.js';
 import {demoDevice, demoTrips, SCENES} from './demo.js';
+import {useTag} from './shop.js';
+import {AMAZON_TAG} from './config.js';
 import * as say from './views.js';
 
 const $ = id => document.getElementById(id);
@@ -486,6 +488,7 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', render);
 
 openTrips().then(async s => { shelf = s; trips = await s.all(); if (recorder && !recorder.trip) recorder.last = trips[0] || null; render(); });
 fetch('codes.json').then(r => r.json()).then(all => { useCodes(all); render(); }).catch(() => {});  // without it, codes still show with a general meaning
+useTag(AMAZON_TAG);
 paint();
 const asked = new URLSearchParams(location.search).get('demo');
 if (asked !== null) startDemo(SCENES[asked] ? asked : 'drive');
