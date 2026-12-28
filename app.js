@@ -103,6 +103,7 @@ function paint(){
   for (const d of $('content').querySelectorAll('.hit[open]')) learn(d.dataset.code);
 
   // Words
+  put($('volts'), v === 'codes' && state.connected && s?.volts ? s.volts.toFixed(1) + ' V' : '');
   put($('name'), v === 'connecting' || !s ? (state.vehicle?.name || '') : s.vehicle?.name || '');
   $('demotag').hidden = !demo; put($('name'), $('name').textContent.replace(/^Demo: /, ''));
   const news = state.connected && say.problems(state).filter(p => notices.has(p.key)) || [];
@@ -141,12 +142,14 @@ function paint(){
     sceneKey = key; scene = draw($('vehicle'), kind, parts, s?.vehicle?.cylinders);
     if (first) guide();
   }
-  if (s) lively(s);
+  if (s) lively(s, v === 'codes', open);
   let slot = $(v !== 'driving' || wide.matches ? 'slot' : $('warning').hidden ? 'driveslot' : 'warnslot').getBoundingClientRect();
   if (first && wide.matches) slot = new DOMRect(slot.left + 150, slot.top, Math.max(60, slot.width - 170), slot.height);  // room for the instructions
   if (slot.width < 40 || slot.height < 40) return;
   // Leave both columns of labels their room beside the whole car
-  const frame = place === 'whole' && (v === 'now' || v === 'replay' || v === 'alert' || open || page === 'list') && slot.width <= 620 ? new DOMRect(slot.left + 106, slot.top, slot.width - 212, slot.height) : slot;
+  const near = open && !wide.matches && ['engine', 'exhaust'].includes(place) && scene.at[partFor(open)]?.[0] < 430;  // the part is in the front, so the drawing can run on under the sheet
+  const frame = near ? new DOMRect(slot.left + 16, slot.top - 12, slot.width - 32, slot.height + 68)
+    : page === 'list' && !wide.matches ? new DOMRect(slot.left + 106, slot.top + 4, slot.width - 212, slot.height - 13) : place === 'whole' && (v === 'now' || v === 'replay' || v === 'alert' || open || page === 'list') && slot.width <= 620 ? new DOMRect(slot.left + 106, slot.top, slot.width - 212, slot.height) : slot;
   const before = camera.goal, moved = camera.aim(place, frame, !still.matches && lastView !== '');
   const wanted = !s ? [] : v === 'now' || v === 'area' || v === 'replay' ? say.labels(s, v, place === 'whole' ? null : place, slot.width > 620 && slot.height > 600)
     : v === 'alert' ? say.labels(s, v, null, false).filter(l => l.part === problem.part)
@@ -163,17 +166,17 @@ function paint(){
 }
 
 // Values that show in the drawing itself
-// marked: the labels to show in red, or null for everything that needs a look
-function lively(s){
+// codes: on the codes screens, where only what matters now is red. only: the code that is open there
+function lively(s, codes = false, only = null){
   const {live, part} = scene, n = id => say.num(s, id);
   if (live.fuel && n('2F') !== undefined) { const h = 256 * n('2F') / 100; live.fuel.setAttribute('height', h); live.fuel.setAttribute('y', 322 + 256 - h); }
   if (live.plate && n('11') !== undefined) live.plate.setAttribute('transform', `rotate(${90 * n('11') / 100} ${live.plateAt})`);
   const effort = Math.min(1, n('10') !== undefined ? n('10') / 60 : (n('04') || 0) / 100), on = say.running(s);
   scene.g.style.setProperty('--flow', on ? 8 + 8 * Math.sqrt(effort) : 7);
   scene.effort = on ? .25 + effort * 2.5 : 0;
-  const found = say.problems(s).filter(p => p.part), bad = new Set(found.map(p => p.part));
+  const found = say.problems(s).filter(p => p.part && (!codes || say.marked(p, only))), bad = new Set(found.map(p => p.part));
   for (const name in part) part[name].classList.toggle('bad', bad.has(name));
-  const hit = new Set((s.codes || []).map(c => c.match(/^P03(0[1-9]|1[0-2])$/)?.[1]).filter(Boolean).map(Number));
+  const hit = new Set((s.codes || []).filter(c => !codes || !only || c === only).map(c => c.match(/^P03(0[1-9]|1[0-2])$/)?.[1]).filter(Boolean).map(Number));
   for (const c of $('vehicle').querySelectorAll('.cylinder')) c.classList.toggle('bad', hit.has(+c.dataset.cylinder));
   // Every part with a problem beats, a misfire on its own cylinder
   scene.pulse([...new Set(found.flatMap(p => p.part === 'engine' && hit.size && p.kind === 'misfire' ? [...hit].map(n => 'cylinder' + n) : [p.part]))]);
@@ -198,6 +201,7 @@ function guide(){
 function tag(wanted, close){
   const keep = new Set();
   for (const w of wanted) {
+    if (!scene.at[w.anchor]) w.anchor = w.part;
     if (!scene.at[w.anchor]) continue;
     keep.add(w.part);
     let l = labels.get(w.part);
@@ -209,17 +213,18 @@ function tag(wanted, close){
     }
     Object.assign(l, w);
     put(l.b.children[0], w.label); put(l.b.children[1], w.value);
-    l.b.className = 'label ' + w.part + (w.bad ? ' bad' : '') + (close ? ' close' : '');
+    l.b.className = 'label ' + w.part + (w.bad ? ' bad' : '') + (w.box ? w.value ? ' box' : ' pill' : close ? ' close' : '');
     if (w.code && document.body.dataset.page === 'list') l.b.dataset.show = w.code; else delete l.b.dataset.show;
     l.b.dataset.area = say.AREA_OF[w.part] || area || '';
-    for (const e of [l.line, l.dot]) e.setAttribute('class', w.part + (w.bad ? ' bad' : ''));
+    for (const e of [l.line, l.dot]) e.setAttribute('class', w.part + (w.bad ? ' bad' : w.box ? ' plain' : ''));
   }
   for (const [p, l] of labels) if (!keep.has(p)) { l.b.remove(); l.line.remove(); l.dot.remove(); labels.delete(p); }
 }
 function settle(slot){
   const place = document.body.dataset.place, edge = [camera.spot([700, 664])[0], camera.spot([700, 236])[0]], roomy = slot.width > 620;
   // Close up, labels keep clear of the parts and the way back
-  const solid = place === 'whole' ? [] : [...$('vehicle').querySelectorAll('.airbox,.cell,.can,.canister,.valve,.sensor,.radiator,.wheelrim,.case'), $('back')].map(e => e.getBoundingClientRect()).filter(r => r.width);
+  const rim = document.body.dataset.page === 'list' ? 14 : document.body.dataset.page === 'one' ? 16 : 12;
+  const solid = place === 'whole' ? [] : [...$('vehicle').querySelectorAll('.airbox,.cell,.can,.canister,.valve,.sensor,.radiator,.wheelrim,.case'), $('back'), $('seek')].map(e => e.getBoundingClientRect()).filter(r => r.width);
   for (const left of [true, false]) {
     let set = [...labels.values()].filter(l => l.left === left);
     const show = (l, on) => { for (const e of [l.b, l.line, l.dot]) e.toggleAttribute('hidden', !on); };
@@ -240,7 +245,7 @@ function settle(slot){
     for (const l of set) { l.y = Math.max(y, l.xy[1] - l.h / 2); y = l.y + l.h + gap; }
     let floor = bottom;
     for (const l of [...set].reverse()) { l.y = Math.min(l.y, floor - l.h); floor = l.y - gap; }
-    for (const l of set) l.x = left ? Math.max(slot.left + 12, roomy ? Math.min(edge[0], slot.left + slot.width * .3) - 60 - l.w : 0) : Math.min(slot.right - 12 - l.w, roomy ? Math.max(edge[1], slot.right - slot.width * .3) + 60 : Infinity);
+    for (const l of set) l.x = left ? Math.max(slot.left + rim, roomy ? Math.min(edge[0], slot.left + slot.width * .3) - 60 - l.w : 0) : Math.min(slot.right - rim - l.w, roomy ? Math.max(edge[1], slot.right - slot.width * .3) + 60 : Infinity);
     if (solid.length) {
       let from = top, rest = set.reduce((sum, l) => sum + l.h + gap, -gap);
       for (const l of set) {
@@ -254,7 +259,7 @@ function settle(slot){
     for (const l of set) {
       const x = l.x;
       l.b.style.transform = `translate(${x}px,${l.y}px)`;
-      const from = left ? x + l.w + (place === 'whole' ? 2 : 0) : x - (place === 'whole' ? 6 : 0), mid = l.y + l.h / 2;
+      const loose = place === 'whole' && !l.box, from = left ? x + l.w + (loose ? 2 : 0) : x - (loose ? 6 : 0), mid = l.y + l.h / 2;
       const inside = l.xy[0] > x - 4 && l.xy[0] < x + l.w + 4;
       l.line.setAttribute('points', inside ? `${l.xy[0]},${l.xy[1] < mid ? l.y : l.y + l.h} ${l.xy}` : `${from},${mid} ${l.xy}`);
       l.dot.setAttribute('cx', l.xy[0]); l.dot.setAttribute('cy', l.xy[1]);
