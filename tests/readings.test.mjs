@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {AREA_OF, blank, labels, codesSheet, headline, nowSheet} from '../views.js';
+import {AREA_OF, blank, labels, codesSheet, headline, nowSheet, problems, options, alertSheet} from '../views.js';
 import {readFileSync} from 'node:fs';
 import {decode, parseCodes, parseTests, limitUsed, parseSoftware, explain, partFor, anatomy, twin, useCodes} from '../readings.js';
 
@@ -53,6 +53,16 @@ test('codes split into parts with a meaning each', () => {
   assert.equal(twin('P0430'), 'P0420'); assert.equal(twin('P0171'), 'P0174'); assert.equal(twin('P0301'), null);
 });
 
+test('every problem opens into choices, causes and readings', () => {
+  const s = {...blank(), codes: ['P0301', 'P0430', 'P1234'], volts: 12, values: {'0C': {value: 800, text: '800 rpm'}, '05': {value: 246, text: '246 °F'}, '2F': {value: 7, text: '7%'}}};
+  const found = problems(s);
+  assert.deepEqual(new Set(found.map(p => p.kind)), new Set(['hot', 'battery', 'misfire', 'fuel', 'code']));
+  for (const p of found) for (const html of [options(s, p), alertSheet(s, p)]) {
+    assert.match(html, /What can I do now/); assert.match(html, /What could it be/); assert.match(html, /What does the car report/);
+    assert.doesNotMatch(html, /undefined|null|<details[^>]* open/);
+  }
+  assert.match(options(s, found.find(p => p.key === 'P0301')), /Ignition coil/);
+});
 // Last, because the list stays loaded
 test('the full list gives every shared P-code a title and a known part', () => {
   const all = JSON.parse(readFileSync(new URL('../codes.json', import.meta.url)));

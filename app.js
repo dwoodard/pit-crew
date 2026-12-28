@@ -64,7 +64,8 @@ function morph(old, fresh){
     morph(n, f);
   });
 }
-function sheet(html){ const t = document.createElement('template'); t.innerHTML = html; morph($('content'), t.content); }
+function fill(e, html){ const t = document.createElement('template'); t.innerHTML = html; morph(e, t.content); }
+const sheet = html => fill($('content'), html);
 
 let queued = false;
 function render(){
@@ -257,10 +258,15 @@ function driving(s){
   for (const id of ['rpm', 'cool', 'volt']) $(id).parentElement.hidden = !$(id).textContent;
   const found = say.problems(s), show = warned && Date.now() < warned.until && found.find(p => p.key === warned.key);
   $('warning').hidden = !show; $('calm').hidden = !!show;
-  if (show) { put($('warntitle'), show.title); put($('warndo'), show.driving); }
+  if (show) {
+    put($('warntitle'), show.title); put($('warndo'), show.driving); $('warnshow').hidden = !say.AREA_OF[show.part];
+    if (!warned.drawn) { $('warnmore').replaceChildren(); $('warning').scrollTop = 0; warned.drawn = true; }  // a new problem starts closed
+    fill($('warnmore'), say.options(s, show));
+  }
   const fresh = warned && found.find(p => p.key === warned.key);
   put($('calmtitle'), fresh ? fresh.title : 'Nothing new'); $('calmtitle').classList.toggle('bad', !!fresh);
-  put($('calmnote'), fresh ? 'Details wait until you park.' : found.length ? found.length === 1 ? found[0].title : found.length + ' known problems' : '');
+  $('reopen').hidden = !fresh; $('calmnote').hidden = !!fresh;
+  put($('calmnote'), found.length ? found.length === 1 ? found[0].title : found.length + ' known problems' : '');
 }
 
 // ---- Replay
@@ -455,6 +461,12 @@ $('content').addEventListener('input', e => { if (e.target.id === 'scrub') { rep
 $('back').onclick = () => { if (replay) { tab = replay.trip ? 'trips' : 'codes'; replay = null; } else area = null; render(); };
 $('look').onclick = () => { area = say.AREA_OF[say.problems(state)[0]?.part] || null; if (!area) tab = 'codes'; render(); };
 $('passenger').onclick = () => { passenger = true; render(); };
+// A warning leaves by itself after a while, unless it was touched
+$('warning').addEventListener('click', () => { if (warned) warned.until = Infinity; });
+$('warning').addEventListener('toggle', e => { if (e.target.open) e.target.scrollIntoView({block: 'nearest', behavior: still.matches ? 'auto' : 'smooth'}); }, true);
+$('reopen').onclick = () => { if (warned) warned.until = Infinity; render(); };
+$('warnclose').onclick = e => { e.stopPropagation(); if (warned) warned.until = 0; render(); };
+$('warnshow').onclick = () => { const p = say.problems(state).find(p => p.key === warned?.key); passenger = true; tab = 'now'; area = say.AREA_OF[p?.part] || null; render(); };
 $('trips').onclick = () => { tab = 'trips'; render(); };
 for (const id of ['tools', 'tools2']) $(id).onclick = () => $('toolbox').showModal();
 $('closetools').onclick = () => $('toolbox').close();
