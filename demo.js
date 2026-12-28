@@ -116,12 +116,21 @@ export function driving(t){
 }
 const idling = t => ({mph: 0, load: 19 + Math.sin(t * .7), rpm: 700 + Math.sin(t * 1.7) * 8});
 
-// Replies for the readings that move, from speed, load and engine speed
-function moving({mph, load, rpm}, t){
+// Standing still and pressing the gas: two short revs, a bigger one, then one held high
+export function revving(t){
+  const s = t % 16;
+  const press = ([from, hold, gas]) => s < from ? 0 : s < from + hold ? gas * Math.min(1, (s - from) / .4) : gas * Math.exp(-(s - from - hold) / .5);
+  const all = [[2, .5, 40], [3.8, .5, 45], [6, .9, 70], [9.5, 2.2, 85]], open = all.find(([from, hold]) => s >= from && s < from + hold);
+  const revs = Math.max(...all.map(press)), gas = open ? Math.min(1, (s - open[0]) / .15) * open[2] : 0;
+  return {mph: 0, load: 19 + gas * .35, rpm: 700 + revs * 56 + Math.sin(t * 1.7) * 8, gas};
+}
+
+// Replies for the readings that move, from speed, load, engine speed and how far the gas is pressed
+function moving({mph, load, rpm, gas = 0}, t){
   return {
     '010C': '41 0C ' + hex(rpm * 4, 2), '010D': '41 0D ' + hex(mph / .621371), '0104': '41 04 ' + hex(load * 2.55),
     '0110': '41 10 ' + hex(rpm * load * .0246, 2), '010B': '41 0B ' + hex(rpm ? 8 + load * .75 : 87),
-    '0111': '41 11 ' + hex((rpm ? 10 + load * .17 : 13.7) * 2.55), '0149': '41 49 ' + hex((mph && load > 15 ? 19 + load * .3 : 19) * 2.55),
+    '0111': '41 11 ' + hex((rpm ? 10 + load * .17 + gas * .5 : 13.7) * 2.55), '0149': '41 49 ' + hex((mph && load > 15 ? 19 + load * .3 : 19 + gas * .6) * 2.55),
     '010E': '41 0E ' + hex((mix(12, -2, (load - 20) / 57) + 64) * 2), '011F': '41 1F ' + hex(rpm ? 2723 + t : 0, 2),
   };
 }
@@ -130,6 +139,8 @@ function moving({mph, load, rpm}, t){
 const V6 = {kind: 'car', name: 'Demo: V6 car', search: '2013 Acura TL 3.7L V6', cylinders: 6, electric: false};
 export const SCENES = {
   idle: {label: 'Idling, one stored code', vehicle: V6, state: idling},
+  rev: {label: 'Revving in park', vehicle: V6, state: revving},
+  wake: {label: 'Key off, then started', vehicle: V6, state: t => t < 12 ? {mph: 0, load: 0, rpm: 0} : revving(t - 12), asleep: t => t < 12},
   drive: {label: 'Driving', vehicle: V6, state: driving},
   off: {label: 'Engine off', vehicle: V6, state: () => ({mph: 0, load: 0, rpm: 0}), replies: {ATRV: '12.5V'}},
   faults: {label: 'Several faults', vehicle: V6, state: driving, replies: {
@@ -143,6 +154,7 @@ export const SCENES = {
 
 export function answer(scene, command, t){
   const s = SCENES[scene];
+  if (s.asleep?.(t)) { if (command === 'ATRV') return '12.6V'; if (!command.startsWith('AT')) return 'SEARCHING...\rUNABLE TO CONNECT'; }
   const own = typeof s.replies === 'function' ? s.replies(t) : s.replies;
   return own?.[command] ?? moving(s.state(t), t)[command] ?? RECORDED[command] ?? 'NO DATA';
 }

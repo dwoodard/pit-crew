@@ -18,7 +18,7 @@
 </div>
 <div id="stage">
 <header>
-<p id="brand"><b>Pit Crew</b> <small>v11</small><span id="dot" hidden></span><span id="name"></span><button id="demotag" aria-label="Demo controls" hidden>Demo</button><button id="dash" aria-label="Open the driving view" hidden>Drive</button></p>
+<p id="brand"><b>Pit Crew</b> <small>v12</small><span id="dot" hidden></span><span id="name"></span><button id="demotag" aria-label="Demo controls" hidden>Demo</button><button id="dash" aria-label="Open the driving view" hidden>Drive</button></p>
 <button id="back" hidden>Whole car</button>
 <button id="seek" hidden>Look up a code</button>
 <h1 id="headline" aria-live="polite"><span id="now"></span> <button id="look"></button></h1>
@@ -26,8 +26,10 @@
 <div id="slot"></div>
 <section id="drive" aria-label="Driving">
 <div id="warnslot"></div>
-<p id="speed"><b id="mph">0</b><span>mph</span></p>
-<div id="stats"><p><b id="rpm"></b><span>rpm</span></p><p class="cool"><b id="cool"></b><span>coolant</span></p><p class="volt"><b id="volt"></b><span>volts</span></p></div>
+<div id="dial"><svg id="tach" viewBox="0 0 400 310" aria-hidden="true"></svg><p id="speed"><b id="mph">0</b><span>mph</span></p><p id="revs"><b id="rpm"></b><span id="rpmunit">rpm</span></p></div>
+<div id="feed"><div id="half"><p><span>Last 30 seconds</span><span id="peak"></span></p><canvas id="trace" aria-hidden="true"></canvas></div>
+<div id="bars"><p class="air"><span>Throttle</span><b id="gas"></b><i><u id="gasbar"></u></i></p><p><span>Load</span><b id="load"></b><i><u id="loadbar"></u></i></p><p class="air"><span>Air in</span><b id="flow"></b><i><u id="flowbar"></u></i></p></div></div>
+<div id="stats"><p class="cool"><b id="cool"></b><span>coolant</span></p><p class="volt"><b id="volt"></b><span>volts</span></p><p class="tankful"><b id="tank"></b><span>fuel</span></p></div>
 <div id="calm"><div id="driveslot"></div><div><b id="calmtitle">Nothing new</b><span id="calmnote"></span><button id="reopen" hidden>See options</button><button id="passenger">Whole car</button></div></div>
 <div id="warning" hidden><div id="warnhead" role="alert"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L22.5 21L1.5 21Z"/><path d="M12 9.5L12 14.5M12 17.6L12 17.7"/></svg><b id="warntitle"></b><span id="warndo"></span></div><div id="warnmore"></div><div id="warnkeys"><button id="warnshow">Show on the car</button><button id="warnclose">Close</button></div></div>
 </section>

@@ -38,6 +38,6 @@ trips:
 status:
     @curl -sS http://localhost:{{port}}/__status
 
-# Open the app with a simulated vehicle: idle, drive, off, faults or pickup
+# Open the app with a simulated vehicle: idle, rev, wake, drive, off, faults, misfire, battery or pickup
 demo scene="idle":
     open -a "Google Chrome" "http://localhost:{{port}}/?demo={{scene}}"

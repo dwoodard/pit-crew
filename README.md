@@ -21,6 +21,7 @@ Run `just` to list the commands. `just dev` serves the app, `just demo` opens it
 | `app.js` | Chooses the screen, polls the car |
 | `views.js` | The words and numbers on each screen |
 | `drawing.js` | The car and the camera |
+| `gauge.js` | The tachometer and the last 30 seconds on the driving screen |
 | `readings.js`, `vehicle.js` | Decoding, codes, vehicle type |
 | `mode.js`, `history.js`, `trips.js` | What counts as a new problem, graphs, saved trips |
 | `demo.js` | The simulated car |
