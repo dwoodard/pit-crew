@@ -7,6 +7,7 @@ import {History, graph} from './history.js';
 import {Recorder, openTrips, openLocal, sampleAt, length} from './trips.js';
 import {demoDevice, demoTrips, SCENES} from './demo.js';
 import {Dial, ease, peak, trace, beats, glow} from './gauge.js';
+import {rated, driven, level, left, entered, enter, LEARN} from './range.js';
 import {useTag} from './shop.js';
 import {AMAZON_TAG} from './config.js';
 import * as say from './views.js';
@@ -124,6 +125,8 @@ function paint(){
   for (const b of $('nav').children) b.setAttribute('aria-current', b.dataset.tab === (replay ? (replay.trip ? 'trips' : 'codes') : tab) ? 'page' : 'false');
   const n = state.codes?.length || 0; $('badge').hidden = !n; put($('badge'), String(n));
   $('settings').hidden = !(v === 'area' && area === 'cabin');
+  $('range').hidden = !(v === 'area' && area === 'fuel' && say.num(s, '2F') !== undefined && s.vehicle);
+  if (!$('range').hidden) rangePage(s);
   if (v === 'driving') driving(s);
   // A different page starts closed and at the top
   const turned = v !== lastPage.split(' ')[0] || page !== lastPage.split(' ')[1];
@@ -292,6 +295,27 @@ function charts(){
   }
 }
 
+// ---- Distance left
+
+let learned = {};
+function distance(s){
+  const code = s.vehicle?.code, mine = {...rated(s.vehicle), ...entered(memory(), code)}, from = list();
+  if (learned.from !== from || learned.code !== code) learned = {from, code, ...driven(from, code)};  // only when a trip was saved
+  const fuel = s === state ? level(history.get('2F'), Date.now(), say.num(s, '2F')) : say.num(s, '2F');
+  return {...mine, own: learned.mpg, miles: learned.miles, text: left(fuel, mine.tank, learned.mpg || mine.mpg)};
+}
+function rangePage(s){
+  const d = distance(s);
+  put($('rangeleft'), d.text ? d.text[0].toUpperCase() + d.text.slice(1) + '.' : 'Distance left.');
+  put($('rangenote'), !d.tank || !(d.own || d.mpg) ? 'Fill in both to see it.' : d.own ? `Uses your own average, ${d.own.toFixed(1)} mpg.` : `Uses the mpg below until ${LEARN} miles are recorded.`);
+  for (const [id, v] of [['tanksize', d.tank], ['economy', d.mpg]]) if (document.activeElement !== $(id)) $(id).value = v ?? '';
+}
+for (const [id, what] of [['tanksize', 'tank'], ['economy', 'mpg']]) $(id).onchange = () => {
+  const s = shown();
+  if (s?.vehicle && !enter(memory(), s.vehicle.code, what, parseFloat($(id).value))) $(id).value = distance(s)[what] ?? '';
+  render();
+};
+
 // ---- Driving
 
 function driving(s){
@@ -301,6 +325,7 @@ function driving(s){
   $('dial').classList.toggle('off', !on); $('rpmunit').hidden = !on; $('feed').classList.toggle('off', !on);
   if (!on) put($('rpm'), s.ids.size ? 'Engine off' : 'Waiting for the car. Turn the key on.');
   put($('gas'), say.text(s, '11') || '–'); put($('load'), say.text(s, '04') || '–'); put($('flow'), say.text(s, '10') || '–');
+  put($('left'), s.vehicle ? distance(s).text : '');
   put($('tank'), say.text(s, '2F') || ''); put($('cool'), (say.text(s, '05') || '').replace(' °F', '°')); put($('volt'), s.volts ? s.volts.toFixed(1) : '');
   for (const id of ['cool', 'volt', 'tank']) $(id).parentElement.hidden = !$(id).textContent;
   const found = say.problems(s), show = warned && found.find(p => p.key === warned.key);
