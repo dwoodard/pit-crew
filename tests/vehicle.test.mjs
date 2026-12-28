@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseVin, modelCode, kindFrom, supported, partsFrom, identify, choose, lookUp} from '../vehicle.js';
+import {parseVin, modelCode, kindFrom, supported, partsFrom, identify, choose, lookUp, engineFrom} from '../vehicle.js';
 
 // Made-up example VIN
 const VIN = '1HGCR2F30DA000000';
@@ -13,7 +13,7 @@ const FOUR = ['41 00 BE 3E B8 11', '41 20 80 02 00 00'];
 
 const store = () => { const m = new Map(); return {getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v)}; };
 const car = (vin, pids) => async c => c === '0902' ? vin : pids[parseInt(c.slice(2), 16) / 32] ?? 'NO DATA';
-const PICKUP = {kind: 'pickup', name: '2013 Ford F-150', cylinders: 6, electric: false};
+const PICKUP = {kind: 'pickup', name: '2013 Ford F-150', cylinders: 6, engine: '3.5L V6', electric: false};
 
 test('reads the VIN in both reply forms', () => {
   assert.equal(parseVin(CAN), VIN);
@@ -41,6 +41,17 @@ test('picks from the VIN, sends only the model code, and asks once', async () =>
   const v = await identify(car(CAN, V6), s, look);
   await identify(car(CAN, V6), s, look);
   assert.equal(v.kind, 'pickup'); assert.equal(v.source, 'vin'); assert.deepEqual(asked, ['1HGCR2F3*DA']);
+});
+test('names the engine for searching', async () => {
+  assert.equal(engineFrom({DisplacementL: '2.7', EngineCylinders: '6', EngineConfiguration: 'V-Shaped'}), '2.7L V6');
+  assert.equal(engineFrom({DisplacementL: '2.35', EngineCylinders: '4', EngineConfiguration: 'In-Line'}), '2.4L 4 cylinder');
+  assert.equal(engineFrom({DisplacementL: '', EngineCylinders: ''}), '');
+});
+test('a model saved without its engine is looked up once more, and kept when offline', async () => {
+  const s = store(), {engine, ...old} = PICKUP; s.setItem('model:1HGCR2F3*DA', JSON.stringify(old));
+  assert.equal((await identify(car(CAN, V6), s, async () => { throw new Error('offline'); })).name, '2013 Ford F-150');
+  assert.equal((await identify(car(CAN, V6), s, async () => PICKUP)).engine, '3.5L V6');
+  assert.equal((await identify(car(CAN, V6), s, async () => assert.fail('asked again'))).engine, '3.5L V6');
 });
 test('offline or no VIN gives unknown with the parts still found', async () => {
   const off = await identify(car(CAN, V6), store(), async () => { throw new Error('offline'); });
