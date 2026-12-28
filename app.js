@@ -95,12 +95,13 @@ function paint(){
 
   // Words
   put($('name'), v === 'connecting' || !s ? (state.vehicle?.name || '') : s.vehicle?.name || '');
+  $('demotag').hidden = !demo; put($('name'), $('name').textContent.replace(/^Demo: /, ''));
   $('dot').hidden = !state.connected || !!replay;
   const [now, look, bad] = replay ? replayHead() : v === 'landing' ? (first ? ['See what your car', 'is telling you.', false] : ['Ready when you are.', '', false])
     : v === 'connecting' ? ['Waking up your car.', '', false] : v === 'now' && s ? say.headline(s) : ['', '', false];
   put($('now'), now); put($('look'), look); $('look').classList.toggle('bad', bad); $('look').disabled = !(bad && v === 'now');
   $('headline').hidden = !now;
-  $('back').hidden = !(v === 'area' || v === 'replay'); body.classList.toggle('demo', !!demo); put($('back'), v === 'replay' ? (replay.trip ? 'Back to trips' : 'Back to codes') : 'Whole car');
+  $('back').hidden = !(v === 'area' || v === 'replay'); put($('back'), v === 'replay' ? (replay.trip ? 'Back to trips' : 'Back to codes') : 'Whole car');
   $('chips').hidden = !(v === 'now' || v === 'area');
   for (const b of $('chips').children) b.setAttribute('aria-pressed', String(v === 'area' && b.dataset.area === area));
   $('landing').hidden = v !== 'landing';
@@ -128,7 +129,9 @@ function paint(){
   let slot = $(v === 'driving' && !wide.matches ? 'driveslot' : 'slot').getBoundingClientRect();
   if (first && wide.matches) slot = new DOMRect(slot.left + 150, slot.top, Math.max(60, slot.width - 170), slot.height);  // room for the instructions
   if (slot.width < 40 || slot.height < 40) return;
-  const before = camera.goal, moved = camera.aim(place, slot, !still.matches && lastView !== '');
+  // Leave both columns of labels their room beside the whole car
+  const frame = place === 'whole' && (v === 'now' || v === 'replay') && slot.width <= 620 ? new DOMRect(slot.left + 106, slot.top, slot.width - 212, slot.height) : slot;
+  const before = camera.goal, moved = camera.aim(place, frame, !still.matches && lastView !== '');
   const wanted = !s ? [] : v === 'now' || v === 'area' || v === 'replay' ? say.labels(s, v, place === 'whole' ? null : place, slot.width > 620 && slot.height > 600)
     : v === 'alert' || v === 'codes' ? say.labels(s, v, null, false).filter(l => problem ? l.part === problem.part : l.bad && (place === 'whole' || say.AREA_OF[l.part] === place))
     : v === 'landing' && s ? say.labels(s, v, null, false).filter(l => l.bad).map(l => ({...l, label: 'Last time'})) : [];
@@ -497,10 +500,11 @@ async function startDemo(name){
   demo = demoDevice(name); demo.trips = demoTrips(); $('scene').value = name; $('demobar').hidden = false;
   await car.open(demo);
 }
-$('demo').onclick = () => startDemo('drive');
-$('scene').onchange = () => startDemo($('scene').value);
-$('drop').onclick = () => demo.drop();
-$('leave').onclick = () => { car.leave(); demo = null; $('demobar').hidden = true; render(); };
+$('demo').onclick = () => startDemo('idle');
+$('demotag').onclick = () => $('toolbox').showModal();
+$('scene').onchange = () => { $('toolbox').close(); startDemo($('scene').value); };
+$('drop').onclick = () => { $('toolbox').close(); demo.drop(); };
+$('leave').onclick = () => { $('toolbox').close(); car.leave(); demo = null; $('demobar').hidden = true; render(); };
 
 // Air and exhaust move faster as the engine works harder
 let offset = 0, last = 0;
@@ -517,4 +521,4 @@ openTrips().then(async s => { shelf = s; trips = await s.all(); if (recorder && 
 fetch('codes.json').then(r => r.json()).then(all => { useCodes(all); render(); }).catch(() => {});  // without it, codes still show with a general meaning
 paint();
 const asked = new URLSearchParams(location.search).get('demo');
-if (asked !== null) startDemo(SCENES[asked] ? asked : 'drive');
+if (asked !== null) startDemo(SCENES[asked] ? asked : 'idle');

@@ -30,5 +30,5 @@ status:
     @curl -sS http://localhost:{{port}}/__status
 
 # Open the app with a simulated vehicle: idle, drive, off, faults or pickup
-demo scene="drive":
+demo scene="idle":
     open -a "Google Chrome" "http://localhost:{{port}}/?demo={{scene}}"
