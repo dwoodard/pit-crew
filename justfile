@@ -21,6 +21,10 @@ look:
 scan:
     @python3 tools/scan.py {{port}}
 
+# Copy the Amazon tag from .env into config.js, which the published site uses
+tag:
+    @python3 tools/config.py
+
 # Run the tests
 test:
     node --test tests/*.test.mjs

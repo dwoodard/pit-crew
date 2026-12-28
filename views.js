@@ -1,5 +1,6 @@
 // What each screen says. Turns the current readings into labels and text, and does not touch the page.
 import {READINGS, limitUsed, explain, partFor, anatomy, detailOf, isListed, findCodes} from './readings.js';
+import {partLink} from './shop.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
 export const AREA_OF = {coolant: 'engine', battery: 'engine', air: 'engine', throttle: 'engine', engine: 'engine', mix1: 'exhaust', mix2: 'exhaust', o2a: 'exhaust', o2b: 'exhaust', cat1: 'exhaust', cat2: 'exhaust', egr: 'exhaust', exhaust: 'exhaust', gearbox: 'engine', fuel: 'fuel', vapor: 'fuel', computer: 'cabin', pedal: 'cabin', light: 'cabin', adapter: 'cabin', speed: 'cabin'};
@@ -110,16 +111,26 @@ const misfireRow = s => {
   const m = misfires(s);
   return m.length ? `<h3>Misfires per cylinder, recent drives</h3><div class="cylinders">${m.map((v, i) => `<div class="${v ? 'some' : ''}"><small>${i + 1}</small><b>${v}</b></div>`).join('')}</div>` : '';
 };
+// What to check, in order: [name, how, what to search for when it can be bought]
 const ORDER = {
-  cat: [['Exhaust leak', 'listen on a cold start'], ['Oxygen sensor after it', 'steady when warm'], ['The catalyst', 'costliest, so last']],
-  misfire: [['Spark plug', 'on that cylinder'], ['Ignition coil', 'swap it and see if the code moves'], ['Fuel injector', 'if the first two are fine']],
+  cat: [['Exhaust leak', 'listen on a cold start'], ['Oxygen sensor after it', 'steady when warm', 'downstream oxygen sensor'], ['The catalyst', 'costliest, so last', 'catalytic converter']],
+  misfire: [['Spark plug', 'on that cylinder', 'spark plugs'], ['Ignition coil', 'swap it and see if the code moves', 'ignition coil'], ['Fuel injector', 'if the first two are fine', 'fuel injector']],
 };
+// Parts to buy for problems without a fixed order to check
+const partsFor = key => /^P01(3[0-5]|5[0-5])$/.test(key) ? ['upstream oxygen sensor'] : /^P01(3[6-9]|4[01]|5[6-9]|6[01])$/.test(key) ? ['downstream oxygen sensor']
+  : key === 'P0128' ? ['thermostat'] : key === 'battery' || key === 'P0562' ? ['alternator', 'car battery'] : [];
+// Links to parts only show when the car is standing still
+const shopLink = (s, part) => num(s, '0D') > 0 ? null : partLink(s.vehicle, part);
+const buy = (s, part, name, text) => { const url = shopLink(s, part); return url ? `<a href="${esc(url)}" target="_blank" rel="sponsored noopener" aria-label="Find on Amazon: ${esc(name)}">${esc(text)}</a>` : ''; };
+const FINE = '<p class="fine">Check that a part fits your car before you buy. As an Amazon Associate I earn from qualifying purchases.</p>';
+const inOrder = (s, list, cls = '') => `<h3>Check in this order</h3><ol${cls}>${list.map(([a, b, part]) => `<li><b>${a}</b><span>${b}</span>${buy(s, part, a, 'Find on Amazon')}</li>`).join('')}</ol>${list.some(i => shopLink(s, i[2])) ? FINE : ''}`;
+const shop = (s, key) => { const links = partsFor(key).map(part => buy(s, part, part, 'Find on Amazon: ' + part)).join(''); return links && `<div class="shop">${links}</div>${FINE}`; };
 const LIKELY = {high: 'Common', medium: 'Possible', low: 'Rare'};
 const causes = code => { const list = detailOf(code)?.[1]; return list?.length ? `<ul class="causes">${list.map(([a, b]) => `<li><span>${esc(a)}</span><small>${LIKELY[b] || ''}</small></li>`).join('')}</ul>` : ''; };
-const why = p => {
+const why = (p, s) => {
   const list = p.part?.startsWith('cat') ? ORDER.cat : p.kind === 'misfire' ? ORDER.misfire : null, known = p.kind === 'code' && causes(p.key);
   const about = p.part?.startsWith('cat') ? '<p>This part cleans the exhaust. When the car last tested it, the result was too low.</p>' : '';
-  return list ? `${about}<h3>Check in this order</h3><ol>${list.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ol>` : known ? `<h3>Likely causes</h3>${known}` : about || '<p>Search for this code with your car’s model, or ask a shop to read it.</p>';
+  return list ? about + inOrder(s, list) : (known ? `<h3>Likely causes</h3>${known}` : about || '<p>Search for this code with your car’s model, or ask a shop to read it.</p>') + shop(s, p.key);
 };
 // What to do about a problem, as sections that open, with more inside them. Never sets open, like breakdown below.
 const DO = {
@@ -144,7 +155,7 @@ export function options(s, p){
     + fold('What could it be?', cause ? each(cause) : code && causes(p.key) || `<p>${code ? `Search for ${esc(p.key)} with your car’s model, or ask a shop to read it.` : 'Ask a shop to look at it.'}</p>`)
     + fold('What does the car report?', (code ? fold(`How ${p.key} is built`, built(p.key), 'in') : '') + (now ? fold('Readings right now', now, 'in') : ''));
 }
-const card = (s, p) => `<details class="problem"><summary><b>${p.kind === 'code' || p.kind === 'misfire' ? esc(p.key) : 'Now'}</b><span>${esc(p.title)}</span><em>See why</em></summary>${why(p)}</details>`;
+const card = (s, p) => `<details class="problem"><summary><b>${p.kind === 'code' || p.kind === 'misfire' ? esc(p.key) : 'Now'}</b><span>${esc(p.title)}</span><em>See why</em></summary>${why(p, s)}</details>`;
 const cards = (s, area) => problems(s).filter(p => !area || AREA_OF[p.part] === area).map(p => card(s, p)).join('');
 const tests = s => {
   const list = [['Sensor after catalyst 2', used(s, 'o2b')], ['Catalyst 2', used(s, 'cat2')], ['Sensor after catalyst 1', used(s, 'o2a')], ['Catalyst 1', used(s, 'cat1')]].filter(t => t[1] !== null);
@@ -271,7 +282,7 @@ function measured(s, code){
 }
 function codeSheet(s, code){
   const order = orderFor(code), known = causes(code), light = lamp(s), alone = s.codes.length === 1;
-  const steps = order ? `<h3>Check in this order</h3><ol class="steps">${order.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ol>` : known ? `<h3>Likely causes</h3>${known}` : '';
+  const steps = order ? inOrder(s, order, ' class="steps"') : (known ? `<h3>Likely causes</h3>${known}` : '') + shop(s, code);
   return `<div class="onecode ${urgency(code)}"><b>${esc(code)}</b><small>${[s.permanent.includes(code) ? 'Permanent' : '', light && 'Light is ' + light, partFor(code) ? '' : 'Not on the drawing'].filter(Boolean).join('. ')}</small></div><h2 class="title">${esc(explain(code))}</h2><p>${advice(code)}</p>${steps}${measured(s, code)}`
     + (s.snapshot?.code === code ? `<button data-do="snapshot">See the moment ${esc(code)} was saved</button>` : '') + `<section class="folds">${facts(code, !!order)}</section>${web(code, s)}${alone ? seenOnce(s) + again : ''}`;
 }

@@ -8,6 +8,8 @@ No car nearby? Try https://dwoodard.github.io/pit-crew/?demo=idle
 - The app only reads. It never clears codes or changes anything in the car.
 - Trips are saved on your device and are not sent anywhere.
 - To pick the right drawing, it sends the model part of the VIN to the NHTSA vehicle database, never the serial number.
+- Links to parts open an Amazon search. Tapping one sends the car's year, make and model to Amazon. Nothing is sent until you tap.
+- As an Amazon Associate I earn from qualifying purchases.
 
 ## Working on it
 
@@ -22,7 +24,12 @@ Run `just` to list the commands. `just dev` serves the app, `just demo` opens it
 | `readings.js`, `vehicle.js` | Decoding, codes, vehicle type |
 | `mode.js`, `history.js`, `trips.js` | Driving and alerts, graphs, saved trips |
 | `demo.js` | The simulated car |
+| `shop.js`, `config.js` | Links to parts on Amazon, and the tag they use |
 | `codes.json` | Title and part of every shared P-code, made by `tools/codes.py` from [OBDex](https://github.com/foerbsnavi/OBDex) (CC0) |
 | `details/` | What each code means, its causes and signs, loaded when a code is opened. Same source |
+
+### Amazon tag
+
+Copy `.env.example` to `.env` and set `AMAZON_TAG`. `just dev` uses it right away. To publish it, run `just tag` and commit `config.js`. Without a tag there are no links.
 
 The design is in `design/pit-crew.figcraft`.

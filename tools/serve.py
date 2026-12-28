@@ -15,6 +15,7 @@ import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import config
 from scan import PIDS, replies
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -185,6 +186,11 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path.split('?')[0] in ('/', '/index.html'):
             html = (ROOT / 'index.html').read_bytes()
             return self.reply(200, html.replace(b'</body>', SCRIPT + b'</body>'), 'text/html; charset=utf-8')
+        if self.path.split('?')[0] == '/config.js' and (ROOT / '.env').exists():
+            try:
+                return self.reply(200, config.script(config.tag()).encode(), 'text/javascript; charset=utf-8')
+            except ValueError as e:
+                print(e)  # the page falls back to the saved config.js
         super().do_GET()
 
     def do_POST(self):
