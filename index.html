@@ -6,21 +6,22 @@
 <meta name="theme-color" content="#0E1615" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#E9EDEC" media="(prefers-color-scheme: light)">
 <title>Pit Crew</title>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 <!-- Browsers keep files for 10 minutes. The version in every address stops a new file from running with old ones -->
 <script type="importmap">
 {"imports": {
-  "./drawing.js": "./drawing.js?v=13",
-  "./readings.js": "./readings.js?v=13",
-  "./vehicle.js": "./vehicle.js?v=13",
-  "./mode.js": "./mode.js?v=13",
-  "./history.js": "./history.js?v=13",
-  "./trips.js": "./trips.js?v=13",
-  "./demo.js": "./demo.js?v=13",
-  "./gauge.js": "./gauge.js?v=13",
-  "./shop.js": "./shop.js?v=13",
-  "./config.js": "./config.js?v=13",
-  "./views.js": "./views.js?v=13"
+  "./drawing.js": "./drawing.js?v=14",
+  "./readings.js": "./readings.js?v=14",
+  "./vehicle.js": "./vehicle.js?v=14",
+  "./mode.js": "./mode.js?v=14",
+  "./history.js": "./history.js?v=14",
+  "./trips.js": "./trips.js?v=14",
+  "./demo.js": "./demo.js?v=14",
+  "./gauge.js": "./gauge.js?v=14",
+  "./range.js": "./range.js?v=14",
+  "./shop.js": "./shop.js?v=14",
+  "./config.js": "./config.js?v=14",
+  "./views.js": "./views.js?v=14"
 }}
 </script>
 </head>
@@ -34,7 +35,7 @@
 </div>
 <div id="stage">
 <header>
-<p id="brand"><b>Pit Crew</b> <small>v13</small><span id="dot" hidden></span><span id="name"></span><button id="demotag" aria-label="Demo controls" hidden>Demo</button><button id="dash" aria-label="Open the driving view" hidden>Drive</button></p>
+<p id="brand"><b>Pit Crew</b> <small>v14</small><span id="dot" hidden></span><span id="name"></span><button id="demotag" aria-label="Demo controls" hidden>Demo</button><button id="dash" aria-label="Open the driving view" hidden>Drive</button></p>
 <button id="back" hidden>Whole car</button>
 <button id="seek" hidden>Look up a code</button>
 <h1 id="headline" aria-live="polite"><span id="now"></span> <button id="look"></button></h1>
@@ -45,7 +46,7 @@
 <div id="dial"><svg id="tach" viewBox="0 0 400 310" aria-hidden="true"></svg><p id="speed"><b id="mph">0</b><span>mph</span></p><p id="revs"><b id="rpm"></b><span id="rpmunit">rpm</span></p></div>
 <div id="feed"><div id="half"><p><span>Last 30 seconds</span><span id="peak"></span></p><canvas id="trace" aria-hidden="true"></canvas></div>
 <div id="bars"><p class="air"><span>Throttle</span><b id="gas"></b><i><u id="gasbar"></u></i></p><p><span>Load</span><b id="load"></b><i><u id="loadbar"></u></i></p><p class="air"><span>Air in</span><b id="flow"></b><i><u id="flowbar"></u></i></p></div></div>
-<div id="stats"><p class="cool"><b id="cool"></b><span>coolant</span></p><p class="volt"><b id="volt"></b><span>volts</span></p><p class="tankful"><b id="tank"></b><span>fuel</span></p></div>
+<div id="stats"><p class="cool"><b id="cool"></b><span>coolant</span></p><p class="volt"><b id="volt"></b><span>volts</span></p><p class="tankful"><b id="tank"></b><span>fuel</span><small id="left"></small></p></div>
 <div id="calm"><div id="driveslot"></div><div><b id="calmtitle">Nothing new</b><span id="calmnote"></span><button id="reopen" hidden>See options</button><button id="passenger">Whole car</button></div></div>
 <div id="warning" hidden><div id="warnhead" role="alert"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L22.5 21L1.5 21Z"/><path d="M12 9.5L12 14.5M12 17.6L12 17.7"/></svg><b id="warntitle"></b><span id="warndo"></span></div><div id="warnmore"></div><div id="warnkeys"><button id="warnshow">Show on the car</button><button id="warnclose">Close</button></div></div>
 </section>
@@ -58,6 +59,7 @@
 <div class="also"><button id="other" hidden>Other adapter</button><button id="trips" hidden>Trips</button><button id="demo">Watch the demo</button><button id="lookup">Look up a code</button><button id="tools">Tools</button></div>
 </div>
 <div id="content"></div>
+<div id="range" hidden><p><b id="rangeleft"></b> <span id="rangenote"></span></p><label>Tank, gallons <input id="tanksize" type="number" inputmode="decimal" min="1" max="60" step="0.1"></label><label>Miles per gallon <input id="economy" type="number" inputmode="decimal" min="1" max="150" step="0.1"></label></div>
 <div id="settings" hidden><label>Vehicle type <select id="kind"><option value="car">Car</option><option value="suv">SUV</option><option value="van">Van</option><option value="pickup">Pickup</option><option value="unknown">Something else</option></select></label><button id="tools2">Tools</button></div>
 <p id="result" role="status"></p>
 <nav id="nav" aria-label="Sections">
@@ -267,7 +269,7 @@ addEventListener('load', async () => {
 
 $('copy').onclick = () => navigator.clipboard.writeText($('log').textContent).catch(() => log('Copy failed; select the text instead.'));
 </script>
-<script type="module" src="app.js?v=13"></script>
+<script type="module" src="app.js?v=14"></script>
 <script>
 // The page itself can be an old copy too. If a newer one is published, load it, once, unless a car is connected
 fetch(location.pathname, {cache: 'reload'}).then(r => r.ok ? r.text() : '').then(page => {

@@ -136,7 +136,7 @@ function moving({mph, load, rpm, gas = 0}, t){
 }
 
 // search: the car the replies were recorded from, for links to parts
-const V6 = {kind: 'car', name: 'Demo: V6 car', search: '2013 Acura TL 3.7L V6', cylinders: 6, electric: false};
+const V6 = {kind: 'car', name: 'Demo: V6 car', search: '2013 Acura TL 3.7L V6', tank: 18.5, mpg: 21, cylinders: 6, electric: false};
 export const SCENES = {
   idle: {label: 'Idling, one stored code', vehicle: V6, state: idling},
   rev: {label: 'Revving in park', vehicle: V6, state: revving},
