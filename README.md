@@ -22,7 +22,7 @@ Run `just` to list the commands. `just dev` serves the app, `just demo` opens it
 | `views.js` | The words and numbers on each screen |
 | `drawing.js` | The car and the camera |
 | `readings.js`, `vehicle.js` | Decoding, codes, vehicle type |
-| `mode.js`, `history.js`, `trips.js` | Driving and alerts, graphs, saved trips |
+| `mode.js`, `history.js`, `trips.js` | What counts as a new problem, graphs, saved trips |
 | `demo.js` | The simulated car |
 | `shop.js`, `config.js` | Links to parts on Amazon, and the tag they use |
 | `codes.json` | Title and part of every shared P-code, made by `tools/codes.py` from [OBDex](https://github.com/foerbsnavi/OBDex) (CC0) |

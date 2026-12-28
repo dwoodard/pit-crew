@@ -2,7 +2,7 @@
 import {draw, Camera, ALL, el} from './drawing.js';
 import {READINGS, FAST, decode, parseCodes, parseTests, parseSoftware, useCodes, useDetails, detailOf, isListed, partFor} from './readings.js';
 import {identify, readSupported, partsFrom, choose} from './vehicle.js';
-import {drivingNext, Alerts} from './mode.js';
+import {Alerts} from './mode.js';
 import {History, graph} from './history.js';
 import {Recorder, openTrips, sampleAt, length} from './trips.js';
 import {demoDevice, demoTrips, SCENES} from './demo.js';
@@ -21,25 +21,28 @@ const wide = matchMedia('(min-width:700px)'), still = matchMedia('(prefers-reduc
 let state = say.blank(), session = 0, demo = null;
 let codeAt = {find: false, code: null, query: ''};  // where the codes screen is: looking up, or the code that is open
 let tab = 'now', area = null, alert = null, replay = null;
-let drive = {on: false, since: null}, passenger = false, warned = null, alerts = new Alerts(), watching = false;
+// dash: the driving screen is open. notices: new problems nobody opened yet. held: the last live state after a lost connection
+let dash = false, warned = null, notices = new Set(), held = null, quitting = false, alerts = new Alerts(), watching = false;
 let step = '', opening = false;
 let history = new History(), recorder = null, shelf = null, trips = [];
 
 // ---- Which screen
 
 function view(){
-  if (opening || state.connected && !state.ready) return 'connecting';
   if (replay) return 'replay';
-  if (state.connected && drive.on && !passenger) return 'driving';
+  if (tab !== 'now' && !alert) return tab;
+  if (opening || state.connected && !state.ready) return 'connecting';
   if (state.connected && alert) return 'alert';
   if (tab !== 'now') return tab;
+  if (state.connected && dash) return 'driving';
   return !state.connected ? 'landing' : area ? 'area' : 'now';
 }
 const list = () => demo ? demo.trips : trips;
 // The state on show: live, a moment of a trip, or the last trip when nothing is connected
 function shown(){
   if (replay) return replay.state;
-  if (state.connected) return state;
+  if (state.connected && (state.ready || !held)) return state;
+  if (held) return held;
   const last = list()[0];
   return last ? stateAt(last, length(last)) : null;
 }
@@ -89,6 +92,7 @@ function paint(){
   const v = view(), s = shown(), first = v === 'landing' && !s && !car.known(), body = document.body;
   const problem = v === 'alert' ? alert : null;
   const page = v === 'codes' ? say.codesPage(s, codeAt) : '', open = page && page !== 'find' && page !== 'list' ? page : null;
+  if (open) codeAt.code = open;  // stay on it when another code arrives
   const place = v === 'area' ? area : problem ? say.AREA_OF[problem.part] || 'whole' : open ? say.AREA_OF[partFor(open)] || 'whole' : first ? 'landing' : 'whole';
   body.dataset.view = v; body.dataset.place = place; body.dataset.page = open ? 'one' : page;
   body.classList.toggle('first', first); body.classList.toggle('asleep', !state.connected && !replay && !first);
@@ -99,6 +103,9 @@ function paint(){
   // Words
   put($('name'), v === 'connecting' || !s ? (state.vehicle?.name || '') : s.vehicle?.name || '');
   $('demotag').hidden = !demo; put($('name'), $('name').textContent.replace(/^Demo: /, ''));
+  const news = state.connected && say.problems(state).filter(p => notices.has(p.key)) || [];
+  $('news').hidden = !news.length || !['now', 'area', 'codes', 'trips', 'replay'].includes(v); put($('newstitle'), news[0]?.title || ''); put($('newsmore'), news.length > 1 ? `and ${news.length - 1} more` : '');
+  $('dash').hidden = v !== 'now';
   $('dot').hidden = !state.connected || !!replay;
   const [now, look, bad] = replay ? replayHead() : v === 'landing' ? (first ? ['See what your car', 'is telling you.', false] : ['Ready when you are.', '', false])
     : v === 'connecting' ? ['Waking up your car.', '', false] : v === 'now' && s ? say.headline(s) : ['', '', false];
@@ -144,11 +151,13 @@ function paint(){
     : open || page === 'list' ? say.codeLabels(s, open)
     : v === 'landing' && s ? say.labels(s, v, null, false).filter(l => l.bad).map(l => ({...l, label: 'Last time'})) : [];
   tag(wanted, place !== 'whole');
+  // Labels make way for a notice; the car stays where it is
+  const room = !wide.matches && !$('news').hidden ? new DOMRect(slot.left, slot.top, slot.width, slot.height - 66) : slot;
   if (camera.goal !== before) {
     $('overlay').classList.add('moving');
     const goal = camera.goal;
-    moved.then(() => { if (camera.goal === goal) { settle(slot); $('overlay').classList.remove('moving'); } });
-  } else if (!$('overlay').classList.contains('moving')) settle(slot);
+    moved.then(() => { if (camera.goal === goal) { settle(room); $('overlay').classList.remove('moving'); } });
+  } else if (!$('overlay').classList.contains('moving')) settle(room);
   charts();
   lastView = v;
 }
@@ -282,16 +291,16 @@ function driving(s){
   put($('mph'), String(Math.round(say.num(s, '0D') || 0)));
   put($('rpm'), (say.text(s, '0C') || '').replace(' rpm', '')); put($('cool'), (say.text(s, '05') || '').replace(' °F', '°')); put($('volt'), s.volts ? s.volts.toFixed(1) : '');
   for (const id of ['rpm', 'cool', 'volt']) $(id).parentElement.hidden = !$(id).textContent;
-  const found = say.problems(s), show = warned && Date.now() < warned.until && found.find(p => p.key === warned.key);
+  const found = say.problems(s), show = warned && found.find(p => p.key === warned.key);
   $('warning').hidden = !show; $('calm').hidden = !!show;
   if (show) {
     put($('warntitle'), show.title); put($('warndo'), show.driving); $('warnshow').hidden = !say.AREA_OF[show.part];
     if (!warned.drawn) { $('warnmore').replaceChildren(); $('warning').scrollTop = 0; warned.drawn = true; }  // a new problem starts closed
     fill($('warnmore'), say.options(s, show));
   }
-  const fresh = warned && found.find(p => p.key === warned.key);
+  const fresh = found.find(p => notices.has(p.key));
   put($('calmtitle'), fresh ? fresh.title : 'Nothing new'); $('calmtitle').classList.toggle('bad', !!fresh);
-  $('reopen').hidden = !fresh; $('calmnote').hidden = !!fresh;
+  $('reopen').hidden = !found.length; $('reopen').classList.toggle('new', !!fresh); $('calmnote').hidden = !!fresh;
   put($('calmnote'), found.length ? found.length === 1 ? found[0].title : found.length + ' known problems' : '');
 }
 
@@ -373,17 +382,13 @@ async function readSnapshot(s){
 
 // Runs after every reading
 function watch(){
-  const now = Date.now(), was = drive.on;
-  drive = drivingNext(drive, say.num(state, '0D'), now);
-  if (drive.on && !was) { replay = null; area = null; tab = 'now'; passenger = false; warned = null; }
-  if (!drive.on && was) { passenger = false; if (warned) { alert = say.problems(state).find(p => p.key === warned.key) || alert; warned = null; } }
+  const now = Date.now();
+  // News waits to be opened. It never changes the screen by itself
   if (watching) {
     const found = say.problems(state);
-    for (const key of alerts.fresh(found.map(p => p.key), now)) {
-      if (drive.on && !passenger) warned = {key, until: now + 20000};
-      else alert = found.find(p => p.key === key);
-    }
-    if (alert) alert = found.find(p => p.key === alert.key) || null;
+    for (const key of alerts.fresh(found.map(p => p.key), now)) notices.add(key);
+    for (const key of notices) if (!found.some(p => p.key === key)) notices.delete(key);
+    if (alert) alert = found.find(p => p.key === alert.key) || alert;
   }
   if (recorder && state.vehicle) recorder.tick(f => f === 'volts' ? state.volts : say.num(state, f), {code: state.vehicle.code, name: state.vehicle.name, kind: state.vehicle.kind, codes: state.codes, parts: state.parts, tests: state.tests}, now);
   render();
@@ -421,7 +426,7 @@ async function start(){
   session++;
   const s = state = say.blank();
   s.connected = true; history = new History(); alerts = new Alerts(); watching = false;
-  tab = 'now'; area = alert = replay = warned = null; drive = {on: false, since: null}; passenger = false;
+  alert = warned = null; notices.clear(); quitting = false;
   recorder = demo ? null : new Recorder(t => shelf?.save(t).then(refresh), trips[0] || null);
   awake(); render();
   try {
@@ -437,7 +442,9 @@ const refresh = async () => { trips = await shelf.all(); render(); };
 car.onConnect = start;
 car.onDisconnect = () => {
   session++; recorder?.close(); recorder = null; watching = false;
-  state = say.blank(); area = alert = replay = warned = null; tab = 'now'; drive = {on: false, since: null}; codeAt = {find: false, code: null, query: ''};
+  // Keep the place, so a connection that comes back returns to it
+  if (state.ready && !quitting) held = {...state, connected: false};
+  state = say.blank(); alert = warned = null; notices.clear();
   put($('live'), 'Pause'); render();
 };
 car.onStep = s => { step = s; render(); };
@@ -475,7 +482,7 @@ document.addEventListener('click', async e => {
   const d = b.dataset;
   if (d.do) go[d.do]();
   else if (d.show) { codeAt.code = d.show; codeAt.find = false; }
-  else if (d.find) { codeAt.find = true; paint(); search(d.find); $('find').value = d.find; $('content').scrollTop = 0; return; }
+  else if (d.find) { codeAt.find = true; paint(); search(d.find, true); $('find').value = d.find; $('content').scrollTop = 0; return; }
   else if (d.trip) openTrip(d.trip);
   else if (d.delete) { if (!confirm('Delete this trip from this device?')) return; await shelf.remove(d.delete); return refresh(); }
   else if (d.skip) seek(replay.t + +d.skip);
@@ -485,19 +492,22 @@ document.addEventListener('click', async e => {
   else return;
   render();
 });
-function search(text){ codeAt.query = text; $('found').replaceChildren(); paint(); if ($('found').querySelectorAll('.hit').length === 1) $('found').querySelector('.hit').open = true; }
+function search(text, open){ codeAt.query = text; codeAt.find = true; $('found').replaceChildren(); paint(); if (open && $('found').querySelectorAll('.hit').length === 1) $('found').querySelector('.hit').open = true; }
 $('content').addEventListener('toggle', e => { if (e.target.open && e.target.dataset.code) { learn(e.target.dataset.code); render(); } }, true);
 $('content').addEventListener('input', e => { if (e.target.id === 'find') return search(e.target.value); if (e.target.id === 'scrub') { replay.playing = false; seek(+e.target.value); } });
 $('back').onclick = () => { if (replay) { tab = replay.trip ? 'trips' : 'codes'; replay = null; } else if (view() !== 'codes') area = null; else if (codeAt.find) { codeAt.find = false; codeAt.query = ''; } else codeAt.code = null; render(); };
 $('seek').onclick = () => { codeAt.find = true; render(); };
 $('look').onclick = () => { area = say.AREA_OF[say.problems(state)[0]?.part] || null; if (!area) tab = 'codes'; render(); };
-$('passenger').onclick = () => { passenger = true; render(); };
-// A warning leaves by itself after a while, unless it was touched
-$('warning').addEventListener('click', () => { if (warned) warned.until = Infinity; });
 $('warning').addEventListener('toggle', e => { if (e.target.open) e.target.scrollIntoView({block: 'nearest', behavior: still.matches ? 'auto' : 'smooth'}); }, true);
-$('reopen').onclick = () => { if (warned) warned.until = Infinity; render(); };
-$('warnclose').onclick = e => { e.stopPropagation(); if (warned) warned.until = 0; render(); };
-$('warnshow').onclick = () => { const p = say.problems(state).find(p => p.key === warned?.key); passenger = true; tab = 'now'; area = say.AREA_OF[p?.part] || null; render(); };
+// The driving screen and its options open and close only by a tap
+$('dash').onclick = () => { dash = true; warned = null; render(); };
+$('passenger').onclick = () => { dash = false; render(); };
+const calmest = () => { const found = say.problems(state); return found.find(p => notices.has(p.key)) || found[0]; };
+$('reopen').onclick = () => { warned = {key: calmest()?.key}; notices.delete(warned.key); render(); };
+$('warnclose').onclick = () => { warned = null; render(); };
+$('warnshow').onclick = () => { const p = say.problems(state).find(p => p.key === warned?.key); dash = false; warned = null; area = say.AREA_OF[p?.part] || null; render(); };
+$('notice').onclick = () => { alert = calmest() || null; notices.delete(alert?.key); render(); };
+$('dismiss').onclick = () => { notices.clear(); render(); };
 $('lookup').onclick = () => { tab = 'codes'; render(); };
 $('trips').onclick = () => { tab = 'trips'; render(); };
 for (const id of ['tools', 'tools2']) $(id).onclick = () => $('toolbox').showModal();
@@ -506,8 +516,10 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && !$('toolbox').open 
 
 // ---- Demo: a simulated adapter that goes through the same connection code
 for (const k in SCENES) $('scene').append(new Option(SCENES[k].label, k));
+// Starting over was asked for, so nothing of the last car stays
+function reset(){ quitting = true; if (demo) car.leave(); held = area = alert = replay = warned = null; dash = false; notices.clear(); tab = 'now'; codeAt = {find: false, code: null, query: ''}; }
 async function startDemo(name){
-  if (demo) car.leave();
+  reset();
   demoStore.data = {};
   demo = demoDevice(name); demo.trips = demoTrips(); $('scene').value = name; $('demobar').hidden = false;
   await car.open(demo);
@@ -516,7 +528,7 @@ $('demo').onclick = () => startDemo('idle');
 $('demotag').onclick = () => $('toolbox').showModal();
 $('scene').onchange = () => { $('toolbox').close(); startDemo($('scene').value); };
 $('drop').onclick = () => { $('toolbox').close(); demo.drop(); };
-$('leave').onclick = () => { $('toolbox').close(); car.leave(); demo = null; $('demobar').hidden = true; render(); };
+$('leave').onclick = () => { $('toolbox').close(); reset(); demo = null; $('demobar').hidden = true; render(); };
 
 // Air and exhaust move faster as the engine works harder
 let offset = 0, last = 0;
