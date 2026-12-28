@@ -1,6 +1,6 @@
 // One screen that changes with the moment. The vehicle never leaves; the sheet below it carries the detail.
 import {draw, Camera, ALL, el} from './drawing.js';
-import {READINGS, FAST, decode, parseCodes, parseTests, parseSoftware, useCodes, useDetails, detailOf, isListed} from './readings.js';
+import {READINGS, FAST, decode, parseCodes, parseTests, parseSoftware, useCodes, useDetails, detailOf, isListed, partFor} from './readings.js';
 import {identify, readSupported, partsFrom, choose} from './vehicle.js';
 import {Alerts} from './mode.js';
 import {History, graph} from './history.js';
@@ -94,9 +94,8 @@ function paint(){
   const problem = v === 'alert' ? alert : null;
   const page = v === 'codes' ? say.codesPage(s, codeAt) : '', open = page && page !== 'find' && page !== 'list' ? page : null;
   if (open) codeAt.code = open;  // stay on it when another code arrives
-  // The whole car stays out on every screen. An area only brings its own labels forward
-  const place = first ? 'landing' : 'whole', focus = v === 'area' ? area : null;
-  body.dataset.view = v; body.dataset.place = place; body.dataset.focus = focus || ''; body.dataset.page = open ? 'one' : page;
+  const place = v === 'area' ? area : problem ? say.AREA_OF[problem.part] || 'whole' : open ? say.AREA_OF[partFor(open)] || 'whole' : first ? 'landing' : 'whole';
+  body.dataset.view = v; body.dataset.place = place; body.dataset.page = open ? 'one' : page;
   body.classList.toggle('first', first); body.classList.toggle('asleep', !state.connected && !replay && !first);
 
   for (const c of s?.codes || []) learn(c);
@@ -114,7 +113,7 @@ function paint(){
   put($('now'), now); put($('look'), look); $('look').classList.toggle('bad', bad); $('look').disabled = !(bad && v === 'now');
   $('headline').hidden = !now;
   const many = s?.codes?.length > 1;
-  $('back').hidden = !(v === 'area' || v === 'replay' || open && many || page === 'find' && s?.codes); $('seek').hidden = !(open && !many); put($('back'), v === 'replay' ? (replay.trip ? 'Back to trips' : 'Back to codes') : page === 'find' ? (s?.codes?.includes(codeAt.code) ? 'Back to ' + codeAt.code : many ? 'All codes' : 'Back') : open ? 'All codes' : 'All parts');
+  $('back').hidden = !(v === 'area' || v === 'replay' || open && many || page === 'find' && s?.codes); $('seek').hidden = !(open && !many); put($('back'), v === 'replay' ? (replay.trip ? 'Back to trips' : 'Back to codes') : page === 'find' ? (s?.codes?.includes(codeAt.code) ? 'Back to ' + codeAt.code : many ? 'All codes' : 'Back') : open ? 'All codes' : 'Whole car');
   $('chips').hidden = !(v === 'now' || v === 'area');
   for (const b of $('chips').children) b.setAttribute('aria-pressed', String(v === 'area' && b.dataset.area === area));
   $('landing').hidden = v !== 'landing';
@@ -146,13 +145,13 @@ function paint(){
   if (first && wide.matches) slot = new DOMRect(slot.left + 150, slot.top, Math.max(60, slot.width - 170), slot.height);  // room for the instructions
   if (slot.width < 40 || slot.height < 40) return;
   // Leave both columns of labels their room beside the whole car
-  const frame = place === 'whole' && (['now', 'area', 'replay', 'alert'].includes(v) || open || page === 'list') && slot.width <= 620 ? new DOMRect(slot.left + 106, slot.top, slot.width - 212, slot.height) : slot;
+  const frame = place === 'whole' && (v === 'now' || v === 'replay' || v === 'alert' || open || page === 'list') && slot.width <= 620 ? new DOMRect(slot.left + 106, slot.top, slot.width - 212, slot.height) : slot;
   const before = camera.goal, moved = camera.aim(place, frame, !still.matches && lastView !== '');
-  const wanted = !s ? [] : v === 'now' || v === 'area' || v === 'replay' ? say.labels(s, v, focus, slot.width > 620 && slot.height > 600)
+  const wanted = !s ? [] : v === 'now' || v === 'area' || v === 'replay' ? say.labels(s, v, place === 'whole' ? null : place, slot.width > 620 && slot.height > 600)
     : v === 'alert' ? say.labels(s, v, null, false).filter(l => l.part === problem.part)
     : open || page === 'list' ? say.codeLabels(s, open)
     : v === 'landing' && s ? say.labels(s, v, null, false).filter(l => l.bad).map(l => ({...l, label: 'Last time'})) : [];
-  tag(wanted);
+  tag(wanted, place !== 'whole');
   if (camera.goal !== before) {
     $('overlay').classList.add('moving');
     const goal = camera.goal;
@@ -195,7 +194,7 @@ function guide(){
 
 // ---- Labels: create, then line each up with its part and push apart where they would overlap
 
-function tag(wanted){
+function tag(wanted, close){
   const keep = new Set();
   for (const w of wanted) {
     if (!scene.at[w.anchor]) continue;
@@ -209,7 +208,7 @@ function tag(wanted){
     }
     Object.assign(l, w);
     put(l.b.children[0], w.label); put(l.b.children[1], w.value);
-    l.b.className = 'label ' + w.part + (w.bad ? ' bad' : '');
+    l.b.className = 'label ' + w.part + (w.bad ? ' bad' : '') + (close ? ' close' : '');
     if (w.code && document.body.dataset.page === 'list') l.b.dataset.show = w.code; else delete l.b.dataset.show;
     l.b.dataset.area = say.AREA_OF[w.part] || area || '';
     for (const e of [l.line, l.dot]) e.setAttribute('class', w.part + (w.bad ? ' bad' : ''));
@@ -218,6 +217,8 @@ function tag(wanted){
 }
 function settle(slot){
   const place = document.body.dataset.place, edge = [camera.spot([700, 664])[0], camera.spot([700, 236])[0]], roomy = slot.width > 620;
+  // Close up, labels keep clear of the parts and the way back
+  const solid = place === 'whole' ? [] : [...$('vehicle').querySelectorAll('.airbox,.cell,.can,.canister,.valve,.sensor,.radiator,.wheelrim,.case'), $('back')].map(e => e.getBoundingClientRect()).filter(r => r.width);
   for (const left of [true, false]) {
     let set = [...labels.values()].filter(l => l.left === left);
     const show = (l, on) => { for (const e of [l.b, l.line, l.dot]) e.toggleAttribute('hidden', !on); };
@@ -239,6 +240,16 @@ function settle(slot){
     let floor = bottom;
     for (const l of [...set].reverse()) { l.y = Math.min(l.y, floor - l.h); floor = l.y - gap; }
     for (const l of set) l.x = left ? Math.max(slot.left + 12, roomy ? Math.min(edge[0], slot.left + slot.width * .3) - 60 - l.w : 0) : Math.min(slot.right - 12 - l.w, roomy ? Math.max(edge[1], slot.right - slot.width * .3) + 60 : Infinity);
+    if (solid.length) {
+      let from = top, rest = set.reduce((sum, l) => sum + l.h + gap, -gap);
+      for (const l of set) {
+        const last = Math.max(from, bottom - rest), want = l.xy[1] - l.h / 2;
+        const cost = y => Math.abs(y - want) + solid.reduce((sum, r) => sum + Math.max(0, Math.min(l.x + l.w, r.right) - Math.max(l.x, r.left) + 3) * Math.max(0, Math.min(y + l.h, r.bottom) - Math.max(y, r.top) + 3), 0);
+        l.y = from;
+        for (let y = from; y <= last; y += 3) if (cost(y) < cost(l.y)) l.y = y;
+        from = l.y + l.h + gap; rest -= l.h + gap;
+      }
+    }
     for (const l of set) {
       const x = l.x;
       l.b.style.transform = `translate(${x}px,${l.y}px)`;
