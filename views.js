@@ -26,12 +26,12 @@ export function problems(s){
   if (running(s) && s.volts && s.volts < 12.4) add('battery', 'battery', 'The battery is not charging', 'Turn off what you do not need.', 1, 'battery');
   for (const c of s.codes || []) {
     const misfire = /^P03(0\d|1[0-2])$/.test(c);
-    add(c, partFor(c), explain(c), misfire ? 'Ease off the gas.' : 'Look at it when you park.', misfire ? 1 : 3, misfire ? 'misfire' : 'code');
+    add(c, partFor(c), explain(c), misfire ? 'Ease off the gas.' : `The car stored code ${c}.`, misfire ? 1 : 3, misfire ? 'misfire' : 'code');
   }
   if (num(s, '2F') < 10) add('fuel', 'fuel', 'Fuel is low', 'Refuel soon.', 4, 'fuel');
-  if (Math.abs(num(s, '07')) > 10) add('trim1', 'mix1', 'Side 1 needs a lot of fuel correction', 'Look at it when you park.', 5);
-  if (Math.abs(num(s, '09')) > 10) add('trim2', 'mix2', 'Side 2 needs a lot of fuel correction', 'Look at it when you park.', 5);
-  for (const c of ['cat1', 'cat2']) if (used(s, c) >= .7 && !out.some(p => p.part === c)) add(c + 'limit', c, NAMES[c] + ' is close to its fail limit', 'Look at it when you park.', 6);
+  if (Math.abs(num(s, '07')) > 10) add('trim1', 'mix1', 'Side 1 needs a lot of fuel correction', `${text(s, '07')} now. Under 10% is normal.`, 5);
+  if (Math.abs(num(s, '09')) > 10) add('trim2', 'mix2', 'Side 2 needs a lot of fuel correction', `${text(s, '09')} now. Under 10% is normal.`, 5);
+  for (const c of ['cat1', 'cat2']) if (used(s, c) >= .7 && !out.some(p => p.part === c)) add(c + 'limit', c, NAMES[c] + ' is close to its fail limit', `${percent(used(s, c))}% of the limit used.`, 6);
   return out.sort((a, b) => a.rank - b.rank);
 }
 
@@ -107,6 +107,29 @@ const why = p => {
   const about = p.part?.startsWith('cat') ? '<p>This part cleans the exhaust. When the car last tested it, the result was too low.</p>' : '';
   return list ? `${about}<h3>Check in this order</h3><ol>${list.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ol>` : about || '<p>Search for this code with your car’s model, or ask a shop to read it.</p>';
 };
+// What to do about a problem, as sections that open, with more inside them. Never sets open, like breakdown below.
+const DO = {
+  misfire: [['Light is steady', 'Drive gently, without hard acceleration, and fix it soon.'], ['Light is flashing', 'Pull over when it is safe and switch the engine off. Driving on can ruin the catalyst.']],
+  hot: [['You can stop', 'Pull over when it is safe and switch the engine off. Do not open the radiator cap while it is hot.'], ['You cannot stop yet', 'Turn the heater and its fan to full and drive gently until you can.']],
+  battery: [['Keep the engine running', 'Drive to a shop now. It may not start again once you switch it off.'], ['Save power', 'Turn off the heater, seat heating and phone chargers. Keep the headlights on if you need them.']],
+  fuel: [['Refuel soon', 'Drive gently, because hard acceleration uses the most fuel.']],
+  other: [['The car feels normal', 'You can keep driving. Plan a repair when it suits you.'], ['The car shakes, loses power or smells', 'Pull over when it is safe and switch the engine off.']],
+};
+const CAUSE = {
+  misfire: [['Spark plug', 'The usual cause. Take out the plug on that cylinder and look for wear, oil or a crack.'], ['Ignition coil', 'Swap it with the coil of another cylinder. If the code moves with it, the coil is bad.'], ['Fuel injector', 'Check it if the plug and coil are fine.']],
+  hot: [['Low coolant', 'Check the level once the engine is cold, and look for a puddle or wet hoses.'], ['Cooling fan', 'It should run when the engine is hot and the car stands still.'], ['Thermostat or water pump', 'Check these if the level is right and the fan runs.']],
+  battery: [['Drive belt', 'Look for a loose, worn or missing belt on the front of the engine.'], ['Battery cables', 'They should be tight and clean at both ends.'], ['Alternator', 'With the engine running, a healthy one gives about 13.2 to 14.8 V.']],
+  cat: [['Exhaust leak', 'Listen for ticking on a cold start.'], ['Oxygen sensor after it', 'Its reading should be steady when warm.'], ['The catalyst', 'It costs the most, so check it last.']],
+};
+export function options(s, p){
+  const cause = CAUSE[p.kind] || (p.part?.startsWith('cat') ? CAUSE.cat : null), code = p.kind === 'code' || p.kind === 'misfire';
+  const fold = (name, html, cls = '') => `<details class="fold ${cls}"><summary>${esc(name)}</summary><div>${html}</div></details>`;
+  const each = list => list.map(([name, about]) => fold(name, `<p>${esc(about)}</p>`, 'in')).join('');
+  const now = grid([reading(s, '0C'), reading(s, '04'), reading(s, '05'), cell('Battery', volts(s)), p.kind === 'fuel' ? reading(s, '2F', 'Tank') : '']) + (p.kind === 'misfire' ? misfireRow(s) : '');
+  return fold('What can I do now?', each(DO[p.kind] || DO.other))
+    + fold('What could it be?', cause ? each(cause) : `<p>${code ? `Search for ${esc(p.key)} with your car’s model, or ask a shop to read it.` : 'Ask a shop to look at it.'}</p>`)
+    + fold('What does the car report?', (code ? fold(`How ${p.key} is built`, anatomyRow(p.key), 'in') : '') + (now ? fold('Readings right now', now, 'in') : ''));
+}
 const card = (s, p) => `<details class="problem"><summary><b>${p.kind === 'code' || p.kind === 'misfire' ? esc(p.key) : 'Now'}</b><span>${esc(p.title)}</span><em>See why</em></summary>${why(p)}</details>`;
 const cards = (s, area) => problems(s).filter(p => !area || AREA_OF[p.part] === area).map(p => card(s, p)).join('');
 const tests = s => {
@@ -146,18 +169,19 @@ export function alertSheet(s, p){
     battery: `<div class="gauge"><i style="left:${at(13.2)}%;width:${at(14.8) - at(13.2)}%"></i><u style="left:${at(now)}%"></u><span style="left:${at(now)}%">Now ${volts(s) || ''}</span><small style="left:${at(14)}%">Normal while running</small></div><p>Turn off the heater, lights and phone chargers. Drive to a shop now, because the engine may stop.</p>`,
     hot: `<p class="big">${text(s, '05') || ''}</p><p>Pull over when it is safe and switch the engine off. Do not open the radiator cap while it is hot.</p>`,
     fuel: `<p class="big">${text(s, '2F') || ''}</p><p>Refuel soon.</p>`,
-  }[p.kind] || why(p);
-  return `<p class="new"><i></i>New problem<b>${p.kind === 'code' || p.kind === 'misfire' ? esc(p.key) : ''}</b></p><h2 class="title">${esc(p.title)}</h2>${body}<button class="main" data-do="gotit">Got it</button>`;
+  }[p.kind] || '';
+  return `<p class="new"><i></i>New problem<b>${p.kind === 'code' || p.kind === 'misfire' ? esc(p.key) : ''}</b></p><h2 class="title">${esc(p.title)}</h2>${body}${options(s, p)}<button class="main" data-do="gotit">Got it</button>`;
 }
 
+const anatomyRow = code => { const parts = anatomy(code); return `<dl class="parts p${parts.length}">${parts.map(p => `<div><dt>${esc(p.text)}</dt><dd>${esc(p.means)}</dd></div>`).join('')}</dl>`; };
 // How a stored code is built, and the codes related to it. Never sets open: that would reopen what the user closed.
 const breakdown = (s, code) => {
-  const parts = anatomy(code), other = twin(code), n = s.vehicle?.cylinders;
+  const other = twin(code), n = s.vehicle?.cylinders;
   const strip = n && /^P03(0[1-9]|1[0-2])$/.test(code) ? `<p>Last two digits are the cylinder</p><div class="cylinders">${[...Array(n).keys()].map(i => {
     const end = String(i + 1).padStart(2, '0');
     return `<div class="${s.codes.includes('P03' + end) ? 'some' : ''}"><b>${end}</b></div>`;
   }).join('')}</div>` : '';
-  const body = `<dl class="parts p${parts.length}">${parts.map(p => `<div><dt>${esc(p.text)}</dt><dd>${esc(p.means)}</dd></div>`).join('')}</dl>${other ? `<p>Same fault, other side: <b>${other}</b> ${esc(explain(other))}</p>` : ''}${strip}`;
+  const body = `${anatomyRow(code)}${other ? `<p>Same fault, other side: <b>${other}</b> ${esc(explain(other))}</p>` : ''}${strip}`;
   return s.codes.length > 1 ? `<details class="anatomy"><summary>What ${esc(code)} means</summary>${body}</details>` : `<div class="anatomy">${body}</div>`;
 };
 export function codesSheet(s, wide){
