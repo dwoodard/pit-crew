@@ -146,6 +146,23 @@ export function explain(code){
   const m = code.match(/^P03(0[1-9]|1[0-2])$/);
   return m ? 'Cylinder ' + Number(m[1]) + ' is misfiring' : 'The vehicle saved code ' + code;
 }
+// The code split into its parts, each with its meaning: [{text, means}]
+const LETTER = {P: 'Engine and gearbox', C: 'Brakes and steering', B: 'Body and cabin', U: 'Wiring between computers'};
+const GROUP = {0: 'Fuel and air', 1: 'Fuel and air', 2: 'Fuel and air', 3: 'Ignition', 4: 'Emissions controls', 5: 'Speed and idle', 6: 'Computer', 7: 'Gearbox', 8: 'Gearbox', 9: 'Gearbox', A: 'Hybrid system', B: 'Hybrid system', C: 'Hybrid system'};
+export function anatomy(code){
+  const known = KNOWN[code] || /^P03(0[1-9]|1[0-2])$/.test(code);
+  const fault = known ? explain(code) : 'The exact fault. Look it up for your model.';
+  const who = /^(.0|P2)/.test(code) ? 'Same on every car' : /^(P1|[BCU][12])/.test(code) ? 'Set by the car maker' : 'Depends on the code';
+  const start = [{text: code[0], means: LETTER[code[0]]}, {text: code[1], means: who}];
+  // Only P0 codes keep the group table for their third character
+  return code.startsWith('P0') && GROUP[code[2]] ? [...start, {text: code[2], means: GROUP[code[2]]}, {text: code.slice(3), means: fault}] : [...start, {text: code.slice(2), means: fault}];
+}
+// The same fault on the other side of the engine, or null
+const TWINS = [['P0420', 'P0430'], ['P0171', 'P0174'], ['P0172', 'P0175']];
+export function twin(code){
+  const pair = TWINS.find(p => p.includes(code));
+  return pair ? pair.find(c => c !== code) : null;
+}
 export function partFor(code){
   if (/^P042/.test(code)) return 'cat1';
   if (/^P043/.test(code)) return 'cat2';
