@@ -11,6 +11,8 @@ test('a link searches for the car and part with the tag', () => {
   const u = new URL(partLink({name: '2016 Ford F-150'}, 'ignition coil'));
   assert.equal(u.origin + u.pathname, 'https://www.amazon.com/s');
   assert.equal(u.searchParams.get('k'), '2016 Ford F-150 ignition coil'); assert.equal(u.searchParams.get('tag'), 'test-20');
+  assert.equal(new URL(partLink({name: '2016 Ford F-150', engine: '2.7L V6'}, 'ignition coil')).searchParams.get('k'), '2016 Ford F-150 2.7L V6 ignition coil');
+  assert.equal(new URL(partLink({name: 'Demo: V6 car', search: '2013 Acura TL 3.7L V6'}, 'thermostat')).searchParams.get('k'), '2013 Acura TL 3.7L V6 thermostat');
   assert.equal(new URL(partLink({name: 'Demo: V6 car'}, 'thermostat')).searchParams.get('k'), 'thermostat');
   assert.equal(new URL(partLink(null, 'thermostat')).searchParams.get('k'), 'thermostat');
 });
@@ -30,6 +32,8 @@ test('links follow the checks, with the disclosure', () => {
   assert.deepEqual(parts('P0141', 'exhaust'), ['downstream oxygen sensor']);
   assert.deepEqual(parts('P0128', 'engine'), ['thermostat']);
   assert.deepEqual(parts('P0562', 'engine'), ['alternator', 'car battery']);
+  assert.match(areaSheet(car(['P0301']), 'engine'), /Searches for a 2016 Ford F-150\./);
+  assert.match(areaSheet({...car(['P0301']), vehicle: null}, 'engine'), /model is not known/);
   assert.match(areaSheet(car(['P0301']), 'engine'), /As an Amazon Associate I earn from qualifying purchases\./);
   // The page of a single code has the same links
   const page = code => links(codesSheet(car([code]))).filter(u => u.host === 'www.amazon.com').map(u => u.searchParams.get('k').replace('2016 Ford F-150 ', ''));

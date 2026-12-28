@@ -1,6 +1,6 @@
 // What each screen says. Turns the current readings into labels and text, and does not touch the page.
 import {READINGS, limitUsed, explain, partFor, anatomy, detailOf, isListed, findCodes} from './readings.js';
-import {partLink} from './shop.js';
+import {partLink, carWords} from './shop.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
 export const AREA_OF = {coolant: 'engine', battery: 'engine', air: 'engine', throttle: 'engine', engine: 'engine', mix1: 'exhaust', mix2: 'exhaust', o2a: 'exhaust', o2b: 'exhaust', cat1: 'exhaust', cat2: 'exhaust', egr: 'exhaust', exhaust: 'exhaust', gearbox: 'engine', fuel: 'fuel', vapor: 'fuel', computer: 'cabin', pedal: 'cabin', light: 'cabin', adapter: 'cabin', speed: 'cabin'};
@@ -122,9 +122,9 @@ const partsFor = key => /^P01(3[0-5]|5[0-5])$/.test(key) ? ['upstream oxygen sen
 // Links to parts only show when the car is standing still
 const shopLink = (s, part) => num(s, '0D') > 0 ? null : partLink(s.vehicle, part);
 const buy = (s, part, name, text) => { const url = shopLink(s, part); return url ? `<a href="${esc(url)}" target="_blank" rel="sponsored noopener" aria-label="Find on Amazon: ${esc(name)}">${esc(text)}</a>` : ''; };
-const FINE = '<p class="fine">Check that a part fits your car before you buy. As an Amazon Associate I earn from qualifying purchases.</p>';
-const inOrder = (s, list, cls = '') => `<h3>Check in this order</h3><ol${cls}>${list.map(([a, b, part]) => `<li><b>${a}</b><span>${b}</span>${buy(s, part, a, 'Find on Amazon')}</li>`).join('')}</ol>${list.some(i => shopLink(s, i[2])) ? FINE : ''}`;
-const shop = (s, key) => { const links = partsFor(key).map(part => buy(s, part, part, 'Find on Amazon: ' + part)).join(''); return links && `<div class="shop">${links}</div>${FINE}`; };
+const fine = s => `<p class="fine">${carWords(s.vehicle) ? `Searches for a ${esc(carWords(s.vehicle))}.` : 'Your car’s model is not known, so add it to the search.'} Check that a part fits your car before you buy. As an Amazon Associate I earn from qualifying purchases.</p>`;
+const inOrder = (s, list, cls = '') => `<h3>Check in this order</h3><ol${cls}>${list.map(([a, b, part]) => `<li><b>${a}</b><span>${b}</span>${buy(s, part, a, 'Find on Amazon')}</li>`).join('')}</ol>${list.some(i => shopLink(s, i[2])) ? fine(s) : ''}`;
+const shop = (s, key) => { const links = partsFor(key).map(part => buy(s, part, part, 'Find on Amazon: ' + part)).join(''); return links && `<div class="shop">${links}</div>${fine(s)}`; };
 const LIKELY = {high: 'Common', medium: 'Possible', low: 'Rare'};
 const causes = code => { const list = detailOf(code)?.[1]; return list?.length ? `<ul class="causes">${list.map(([a, b]) => `<li><span>${esc(a)}</span><small>${LIKELY[b] || ''}</small></li>`).join('')}</ul>` : ''; };
 const why = (p, s) => {

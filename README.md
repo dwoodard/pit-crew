@@ -8,7 +8,7 @@ No car nearby? Try https://dwoodard.github.io/pit-crew/?demo=idle
 - The app only reads. It never clears codes or changes anything in the car.
 - Trips are saved on your device and are not sent anywhere.
 - To pick the right drawing, it sends the model part of the VIN to the NHTSA vehicle database, never the serial number.
-- Links to parts open an Amazon search. Tapping one sends the car's year, make and model to Amazon. Nothing is sent until you tap.
+- Links to parts open an Amazon search. Tapping one sends the car's year, make, model and engine to Amazon. Nothing is sent until you tap.
 - As an Amazon Associate I earn from qualifying purchases.
 
 ## Working on it

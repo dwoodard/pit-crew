@@ -32,6 +32,12 @@ export function kindFrom(body = '', type = ''){
   return 'unknown';
 }
 
+// The engine in words people search with, such as "2.7L V6" or "2.4L 4 cylinder"
+export function engineFrom(r){
+  const size = parseFloat(r.DisplacementL), n = parseInt(r.EngineCylinders, 10);
+  return [size ? size.toFixed(1) + 'L' : '', n ? /^V/i.test(r.EngineConfiguration || '') ? 'V' + n : n + ' cylinder' : ''].filter(Boolean).join(' ');
+}
+
 // Sends only the model code, never the full VIN.
 export async function lookUp(code, get = fetch){
   const res = await get(LOOKUP + encodeURIComponent(code) + '?format=json', {signal: AbortSignal.timeout(8000)});
@@ -41,6 +47,7 @@ export async function lookUp(code, get = fetch){
     kind: kindFrom(r.BodyClass, r.VehicleType),
     name: [r.ModelYear, r.Make && r.Make[0] + r.Make.slice(1).toLowerCase(), r.Model].filter(Boolean).join(' '),
     cylinders: parseInt(r.EngineCylinders, 10) || null,
+    engine: engineFrom(r),
     electric: /^BEV/.test(r.ElectrificationLevel || ''),
   };
 }
@@ -94,9 +101,9 @@ export async function identify(send, store, look = lookUp, ids = null){
   const code = vin && modelCode(vin);
   const read = key => { try { return JSON.parse(store.getItem(key)); } catch (e) { return null; } };
   let model = code && read('model:' + code), source = 'vin';
-  if (code && !model) {
+  if (code && model?.engine === undefined) {  // models saved before the engine was kept are looked up once more
     try { model = await look(code); store.setItem('model:' + code, JSON.stringify(model)); }
-    catch (e) { model = null; }  // offline: try again next time
+    catch (e) {}  // offline: try again next time
   }
   model = model || {kind: 'unknown', name: '', cylinders: null, electric: false};
   const chosen = read('kind:' + (code || 'no-vin'));
