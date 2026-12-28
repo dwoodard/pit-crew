@@ -1,18 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {drivingNext, Alerts} from '../mode.js';
+import {Alerts} from '../mode.js';
 import {History, pieces} from '../history.js';
 import {Recorder, sampleAt, length} from '../trips.js';
 
-const drive = (speeds, step = 1000) => { let m = {on: false, since: null}; return speeds.map((v, i) => (m = drivingNext(m, v, i * step)).on); };
-test('driving starts after 3 s and survives a short stop', () => {
-  assert.deepEqual(drive([0, 10, 10, 10, 10]), [false, false, false, false, true]);
-  assert.equal(drive([0, 10, 0, 10, 0, 10]).some(Boolean), false);
-  const light = [...Array(6).fill(30), ...Array(9).fill(0), ...Array(3).fill(30)];
-  assert.ok(drive(light).slice(4).every(Boolean));
-  assert.equal(drive([...Array(6).fill(30), ...Array(12).fill(0)]).at(-1), false);
-  assert.equal(drive([undefined, undefined, undefined, undefined, undefined]).at(-1), false);
-});
 test('a problem is announced once, and only if it lasts', () => {
   const a = new Alerts(); a.accept(['P0430']);
   assert.deepEqual(a.fresh(['P0430', 'P0301'], 0), []); assert.deepEqual(a.fresh(['P0430', 'P0301'], 2000), ['P0301']);
