@@ -140,6 +140,7 @@ const KNOWN = {
   P0420: 'Catalyst 1 cleaned less than it should', P0430: 'Catalyst 2 cleaned less than it should',
   P0171: 'Side 1 is running lean', P0174: 'Side 2 is running lean', P0172: 'Side 1 is running rich', P0175: 'Side 2 is running rich',
   P0128: 'The engine warms up too slowly', P0300: 'Several cylinders are misfiring', P0455: 'Large fuel vapor leak', P0442: 'Small fuel vapor leak', P0456: 'Very small fuel vapor leak',
+  P04B0: 'Refueling vapor valve, open circuit', P04B1: 'Refueling vapor valve, low signal', P04B2: 'Refueling vapor valve, high signal',
 };
 // Every shared P-code from codes.json: its title, and the part it belongs to or null when that is not drawn
 let listed = new Map();
@@ -151,17 +152,16 @@ const details = new Map();
 export const useDetails = all => { for (const code in all) details.set(code, all[code]); };
 export const detailOf = code => details.get(code);
 export const isListed = code => listed.has(code);
-// Finds codes by number, with or without the P, or by words. names: what each part is called on the screen
+// Finds codes by number, with or without the P, or by words. names: what each part is called on the screen,
+// searched only when no title has the words, so a part's name does not bring in everything that belongs to it
 export function findCodes(query, names = {}, limit = 40){
   const q = query.trim().toLowerCase(), out = [];
   if (q.length < 2) return {codes: out, more: 0};
   const number = q.replace(/\s/g, '').match(/^p?([0-3][0-9a-f]{0,3})$/)?.[1], words = q.split(/\s+/);
-  let n = 0;
-  for (const [code, {title, part}] of listed) {
-    if (number ? !code.toLowerCase().startsWith('p' + number) : !words.every(w => `${code} ${title} ${explain(code)} ${names[part] || ''}`.toLowerCase().includes(w))) continue;
-    n++; out.push(code);
-  }
-  return {codes: out.sort().slice(0, limit), more: Math.max(0, n - limit)};
+  const search = extra => { for (const [code, {title, part}] of listed) if (number ? code.toLowerCase().startsWith('p' + number) : words.every(w => `${code} ${title} ${explain(code)} ${extra[part] || ''}`.toLowerCase().includes(w))) out.push(code); };
+  search({});
+  if (!out.length && !number) search(names);
+  return {codes: out.sort().slice(0, limit), more: Math.max(0, out.length - limit)};
 }
 // Numbers each car maker gives its own meaning
 const MAKER = /^(P1|P3[0-3]|[BCU][12])/;
@@ -174,9 +174,10 @@ export function explain(code){
 // The code split into its parts, each with its meaning: [{text, means}]
 const LETTER = {P: 'Engine and gearbox', C: 'Brakes and steering', B: 'Body and cabin', U: 'Wiring between computers'};
 const GROUP = {0: 'Fuel and air', 1: 'Fuel and air', 2: 'Fuel and air', 3: 'Ignition', 4: 'Emissions controls', 5: 'Speed and idle', 6: 'Computer', 7: 'Gearbox', 8: 'Gearbox', 9: 'Gearbox', A: 'Hybrid system', B: 'Hybrid system', C: 'Hybrid system'};
+const SHORT = {P0420: 'Catalyst 1 efficiency', P0430: 'Catalyst 2 efficiency'};
 export function anatomy(code){
   const known = KNOWN[code] || listed.has(code) || /^P03(0[1-9]|1[0-2])$/.test(code);
-  const fault = known ? explain(code) : 'The exact fault. Look it up for your model.';
+  const fault = known ? SHORT[code] || explain(code) : 'The exact fault. Look it up for your model.';
   const who = /^(.0|P2)/.test(code) ? 'Same on every car' : /^(P1|[BCU][12])/.test(code) ? 'Set by the car maker' : 'Depends on the code';
   const start = [{text: code[0], means: LETTER[code[0]]}, {text: code[1], means: who}];
   // Only P0 codes keep the group table for their third character
