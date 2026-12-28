@@ -4,7 +4,7 @@ import {READINGS, FAST, decode, parseCodes, parseTests, parseSoftware, useCodes,
 import {identify, readSupported, partsFrom, choose} from './vehicle.js';
 import {Alerts} from './mode.js';
 import {History, graph} from './history.js';
-import {Recorder, openTrips, sampleAt, length} from './trips.js';
+import {Recorder, openTrips, openLocal, sampleAt, length} from './trips.js';
 import {demoDevice, demoTrips, SCENES} from './demo.js';
 import {useTag} from './shop.js';
 import {AMAZON_TAG} from './config.js';
@@ -24,6 +24,7 @@ let tab = 'now', area = null, alert = null, replay = null;
 // dash: the driving screen is open. notices: new problems nobody opened yet. held: the last live state after a lost connection
 let dash = false, warned = null, notices = new Set(), held = null, quitting = false, alerts = new Alerts(), watching = false;
 let step = '', opening = false;
+let userProblem = '';  // why a user could not be saved
 let history = new History(), recorder = null, shelf = null, trips = [];
 
 // ---- Which screen
@@ -127,7 +128,7 @@ function paint(){
   if (turned) { lastPage = v + ' ' + page; if (v === 'codes') $('content').replaceChildren(); }
   if (v !== 'replay' || lastView !== 'replay') sheet({
     landing: () => '', driving: () => '', connecting: () => say.connectingSheet(state, step), now: () => say.nowSheet(s, wide.matches), area: () => say.areaSheet(s, area),
-    alert: () => say.alertSheet(s, problem), codes: () => say.codesSheet(s || state, codeAt), trips: () => say.tripsSheet(list(), !!demo, !shelf || shelf.kept), replay: replaySheet,
+    alert: () => say.alertSheet(s, problem), codes: () => say.codesSheet(s || state, codeAt), trips: () => say.tripsSheet(list(), !!demo, !shelf || shelf.kept, shelf?.people?.(), userProblem), replay: replaySheet,
   }[v]());
   if (v === 'replay' && replay.trip) scrubber();
   if (turned) $('content').scrollTop = 0;
@@ -473,6 +474,7 @@ async function readAgain(){
   catch (e) { car.fail(e); }
 }
 const go = {
+  adduser: async () => { try { await shelf.add($('username').value); userProblem = ''; } catch (e) { userProblem = e.message; } await refresh(); if ($('who') && !userProblem) { $('content').scrollTop = 0; } },
   gotit: () => { alert = null; }, find: () => { codeAt.find = true; }, snapshot: openSnapshot, read: readAgain,
   play: () => { if (replay.t >= length(replay.trip)) seek(0); replay.playing = !replay.playing; playedAt = Date.now(); },
 };
@@ -494,6 +496,8 @@ document.addEventListener('click', async e => {
 });
 function search(text, open){ codeAt.query = text; codeAt.find = true; $('found').replaceChildren(); paint(); if (open && $('found').querySelectorAll('.hit').length === 1) $('found').querySelector('.hit').open = true; }
 $('content').addEventListener('toggle', e => { if (e.target.open && e.target.dataset.code) { learn(e.target.dataset.code); render(); } }, true);
+$('content').addEventListener('change', e => { if (e.target.id === 'who') { shelf.choose(Number(e.target.value) || null); refresh(); } });
+$('content').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'username') go.adduser(); });
 $('content').addEventListener('input', e => { if (e.target.id === 'find') return search(e.target.value); if (e.target.id === 'scrub') { replay.playing = false; seek(+e.target.value); } });
 $('back').onclick = () => { if (replay) { tab = replay.trip ? 'trips' : 'codes'; replay = null; } else if (view() !== 'codes') area = null; else if (codeAt.find) { codeAt.find = false; codeAt.query = ''; } else codeAt.code = null; render(); };
 $('seek').onclick = () => { codeAt.find = true; render(); };
@@ -541,7 +545,9 @@ requestAnimationFrame(frame);
 addEventListener('resize', () => { lastView = ''; render(); });
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', render);
 
-openTrips().then(async s => { shelf = s; trips = await s.all(); if (recorder && !recorder.trip) recorder.last = trips[0] || null; render(); });
+// The local server keeps trips in a database. Everywhere else they stay in the browser
+const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+openTrips().then(async s => (local && await openLocal(store, s.all)) || s).then(async s => { shelf = s; trips = await s.all(); if (recorder && !recorder.trip) recorder.last = trips[0] || null; render(); });
 fetch('codes.json').then(r => r.json()).then(all => { useCodes(all); render(); }).catch(() => {});  // without it, codes still show with a general meaning
 useTag(AMAZON_TAG);
 paint();

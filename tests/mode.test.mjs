@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Alerts} from '../mode.js';
 import {History, pieces} from '../history.js';
-import {Recorder, sampleAt, length} from '../trips.js';
+import {Recorder, sampleAt, length, openLocal} from '../trips.js';
 
 test('a problem is announced once, and only if it lasts', () => {
   const a = new Alerts(); a.accept(['P0430']);
@@ -27,4 +27,23 @@ test('a trip records, survives a short break, and ends', () => {
   back.tick(f => now[f], about, 100000); assert.equal(saved.size, 1); assert.equal(back.trip.start, 1000);
   back.close(); const later = new Recorder(save, back.last); later.tick(f => now[f], about, 400000); assert.equal(later.trip.start, 400000);
   assert.equal(sampleAt(back.last, 10)['0C'], 700); assert.equal(sampleAt(back.last, 10)['05'], undefined); assert.equal(length(back.last), 99);
+});
+test('trips go to the local database, in pieces, and follow the user', async () => {
+  const saved = [], people = [], kept = {}, remember = {getItem: k => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; }};
+  const ask = async (path, options) => {
+    const body = options && JSON.parse(options.body), ok = data => ({ok: true, json: async () => structuredClone(data)});
+    if (path === '/__db') return ok({users: people, trips: [...new Map(saved.map(t => [t.id, {...t, user: people[0]?.id ?? null}])).values()]});
+    if (path === '/__db/user') { if (!body.name) return {ok: false, text: async () => 'Give a name'}; people.push({id: 7, name: body.name}); return ok({id: 7, name: body.name}); }
+    saved.push(body); return ok(null);
+  };
+  const trip = (id, n) => ({id, start: +id, end: 9, miles: 1, events: [], codes: [], samples: [...Array(n).keys()].map(i => [i, 1])});
+  const db = await openLocal(remember, async () => [trip('5', 2)], ask);
+  assert.deepEqual(saved.map(t => t.id), ['5']); assert.equal(kept.copied, '1');
+  await db.save(trip('6', 3200)); assert.deepEqual(saved.slice(1).map(t => t.samples.length), [1500, 1500, 200]);
+  await db.save(trip('6', 3201)); assert.equal(saved.at(-1).samples.length, 1);
+  assert.equal((await db.all()).length, 2); assert.equal(db.people().guest, 2);
+  await assert.rejects(db.add(''), /Give a name/);
+  await db.add('Sam'); assert.equal(kept.user, '7'); assert.equal((await db.all()).length, 2);
+  db.choose(null); assert.equal((await db.all()).length, 0);
+  assert.equal(await openLocal(remember, undefined, async () => ({ok: false})), null);
 });
