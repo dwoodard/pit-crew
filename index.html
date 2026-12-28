@@ -6,21 +6,21 @@
 <meta name="theme-color" content="#0E1615" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#E9EDEC" media="(prefers-color-scheme: light)">
 <title>Pit Crew</title>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 <!-- Browsers keep files for 10 minutes. The version in every address stops a new file from running with old ones -->
 <script type="importmap">
 {"imports": {
-  "./drawing.js": "./drawing.js?v=13",
-  "./readings.js": "./readings.js?v=13",
-  "./vehicle.js": "./vehicle.js?v=13",
-  "./mode.js": "./mode.js?v=13",
-  "./history.js": "./history.js?v=13",
-  "./trips.js": "./trips.js?v=13",
-  "./demo.js": "./demo.js?v=13",
-  "./gauge.js": "./gauge.js?v=13",
-  "./shop.js": "./shop.js?v=13",
-  "./config.js": "./config.js?v=13",
-  "./views.js": "./views.js?v=13"
+  "./drawing.js": "./drawing.js?v=14",
+  "./readings.js": "./readings.js?v=14",
+  "./vehicle.js": "./vehicle.js?v=14",
+  "./mode.js": "./mode.js?v=14",
+  "./history.js": "./history.js?v=14",
+  "./trips.js": "./trips.js?v=14",
+  "./demo.js": "./demo.js?v=14",
+  "./gauge.js": "./gauge.js?v=14",
+  "./shop.js": "./shop.js?v=14",
+  "./config.js": "./config.js?v=14",
+  "./views.js": "./views.js?v=14"
 }}
 </script>
 </head>
@@ -34,7 +34,7 @@
 </div>
 <div id="stage">
 <header>
-<p id="brand"><b>Pit Crew</b> <small>v13</small><span id="dot" hidden></span><span id="name"></span><b id="volts"></b><button id="demotag" aria-label="Demo controls" hidden>Demo</button><button id="dash" aria-label="Open the driving view" hidden>Drive</button></p>
+<p id="brand"><b>Pit Crew</b> <small>v14</small><span id="dot" hidden></span><span id="name"></span><b id="volts"></b><button id="demotag" aria-label="Demo controls" hidden>Demo</button><button id="dash" aria-label="Open the driving view" hidden>Drive</button></p>
 <button id="back" hidden>Whole car</button>
 <button id="seek" hidden>Look up a code</button>
 <h1 id="headline" aria-live="polite"><span id="now"></span> <button id="look"></button></h1>
@@ -267,7 +267,7 @@ addEventListener('load', async () => {
 
 $('copy').onclick = () => navigator.clipboard.writeText($('log').textContent).catch(() => log('Copy failed; select the text instead.'));
 </script>
-<script type="module" src="app.js?v=13"></script>
+<script type="module" src="app.js?v=14"></script>
 <script>
 // The page itself can be an old copy too. If a newer one is published, load it, once, unless a car is connected
 fetch(location.pathname, {cache: 'reload'}).then(r => r.ok ? r.text() : '').then(page => {
