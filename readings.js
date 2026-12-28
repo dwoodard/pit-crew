@@ -146,6 +146,23 @@ let listed = new Map();
 export function useCodes(parts){
   listed = new Map(Object.entries(parts).flatMap(([part, codes]) => Object.entries(codes).map(([code, title]) => [code, {title, part: part === 'none' ? null : part}])));
 }
+// What is known about one code, loaded when it is needed: [meaning, [[cause, how likely]], [signs], [related codes]]
+const details = new Map();
+export const useDetails = all => { for (const code in all) details.set(code, all[code]); };
+export const detailOf = code => details.get(code);
+export const isListed = code => listed.has(code);
+// Finds codes by number, with or without the P, or by words. names: what each part is called on the screen
+export function findCodes(query, names = {}, limit = 40){
+  const q = query.trim().toLowerCase(), out = [];
+  if (q.length < 2) return {codes: out, more: 0};
+  const number = q.replace(/\s/g, '').match(/^p?([0-3][0-9a-f]{0,3})$/)?.[1], words = q.split(/\s+/);
+  let n = 0;
+  for (const [code, {title, part}] of listed) {
+    if (number ? !code.toLowerCase().startsWith('p' + number) : !words.every(w => `${code} ${title} ${explain(code)} ${names[part] || ''}`.toLowerCase().includes(w))) continue;
+    n++; out.push(code);
+  }
+  return {codes: out.sort().slice(0, limit), more: Math.max(0, n - limit)};
+}
 // Numbers each car maker gives its own meaning
 const MAKER = /^(P1|P3[0-3]|[BCU][12])/;
 export function explain(code){
@@ -164,12 +181,6 @@ export function anatomy(code){
   const start = [{text: code[0], means: LETTER[code[0]]}, {text: code[1], means: who}];
   // Only P0 codes keep the group table for their third character
   return code.startsWith('P0') && GROUP[code[2]] ? [...start, {text: code[2], means: GROUP[code[2]]}, {text: code.slice(3), means: fault}] : [...start, {text: code.slice(2), means: fault}];
-}
-// The same fault on the other side of the engine, or null
-const TWINS = [['P0420', 'P0430'], ['P0171', 'P0174'], ['P0172', 'P0175']];
-export function twin(code){
-  const pair = TWINS.find(p => p.includes(code));
-  return pair ? pair.find(c => c !== code) : null;
 }
 // The part of the drawing a code points at, or null. The patterns serve until the list has loaded
 export function partFor(code){

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {partLink, useTag} from '../shop.js';
-import {alertSheet, areaSheet, blank, problems} from '../views.js';
+import {alertSheet, areaSheet, blank, codesSheet, options, problems} from '../views.js';
 
 const car = (codes, mph = 0) => Object.assign(blank(), {codes, vehicle: {name: '2016 Ford F-150'}, values: {'0D': {value: mph, text: mph + ' mph'}}});
 const links = html => [...html.matchAll(/href="([^"]+)"/g)].map(m => new URL(m[1].replaceAll('&amp;', '&')));
@@ -31,6 +31,9 @@ test('links follow the checks, with the disclosure', () => {
   assert.deepEqual(parts('P0128', 'engine'), ['thermostat']);
   assert.deepEqual(parts('P0562', 'engine'), ['alternator', 'car battery']);
   assert.match(areaSheet(car(['P0301']), 'engine'), /As an Amazon Associate I earn from qualifying purchases\./);
+  // The page of a single code has the same links
+  const page = code => links(codesSheet(car([code]))).filter(u => u.host === 'www.amazon.com').map(u => u.searchParams.get('k').replace('2016 Ford F-150 ', ''));
+  assert.deepEqual(page('P0301'), ['spark plugs', 'ignition coil', 'fuel injector']); assert.deepEqual(page('P0128'), ['thermostat']); assert.deepEqual(page('P0101'), []);
   const other = areaSheet(car(['P0101']), 'engine');
   assert.match(other, /P0101/); assert.doesNotMatch(other, /Amazon/);
 });
@@ -38,5 +41,6 @@ test('no links while moving or on an alert', () => {
   useTag('test-20');
   assert.doesNotMatch(areaSheet(car(['P0430'], 30), 'exhaust'), /Amazon/);
   const s = car(['P0430']);
-  assert.doesNotMatch(alertSheet(s, problems(s)[0]), /Amazon/);
+  assert.doesNotMatch(alertSheet(s, problems(s)[0]) + options(s, problems(s)[0]), /Amazon/);
+  assert.doesNotMatch(codesSheet(car(['P0301'], 30)), /Amazon/);
 });

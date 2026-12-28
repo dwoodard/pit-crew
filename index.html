@@ -17,30 +17,25 @@
 <p id="step2" class="step"><i>2</i><b>Turn it on</b><span>key or start button</span></p>
 </div>
 <div id="stage">
-<div id="demobar" hidden>
-<b>Demo</b>
-<select id="scene" aria-label="Demo situation"></select>
-<button id="drop">Drop</button>
-<button id="leave">Leave</button>
-</div>
 <header>
-<p id="brand"><b>Pit Crew</b> <small>v10</small><span id="dot" hidden></span><span id="name"></span></p>
+<p id="brand"><b>Pit Crew</b> <small>v11</small><span id="dot" hidden></span><span id="name"></span><button id="demotag" aria-label="Demo controls" hidden>Demo</button></p>
 <button id="back" hidden>Whole car</button>
+<button id="seek" hidden>Look up a code</button>
 <h1 id="headline" aria-live="polite"><span id="now"></span> <button id="look"></button></h1>
 </header>
 <div id="slot"></div>
 <section id="drive" aria-label="Driving">
 <p id="speed"><b id="mph">0</b><span>mph</span></p>
 <div id="stats"><p><b id="rpm"></b><span>rpm</span></p><p class="cool"><b id="cool"></b><span>coolant</span></p><p class="volt"><b id="volt"></b><span>volts</span></p></div>
-<div id="calm"><div id="driveslot"></div><div><b id="calmtitle">Nothing new</b><span id="calmnote"></span><button id="passenger">Passenger? See details</button></div></div>
-<div id="warning" role="alert" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L22.5 21L1.5 21Z"/><path d="M12 9.5L12 14.5M12 17.6L12 17.7"/></svg><b id="warntitle"></b><span id="warndo"></span><small>Details wait until you park.</small></div>
+<div id="calm"><div id="driveslot"></div><div><b id="calmtitle">Nothing new</b><span id="calmnote"></span><button id="reopen" hidden>See options</button><button id="passenger">See details</button></div></div>
+<div id="warning" hidden><div id="warnhead" role="alert"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L22.5 21L1.5 21Z"/><path d="M12 9.5L12 14.5M12 17.6L12 17.7"/></svg><b id="warntitle"></b><span id="warndo"></span></div><div id="warnmore"></div><div id="warnkeys"><button id="warnshow">Show on the car</button><button id="warnclose">Close</button></div></div>
 </section>
 </div>
 <section id="sheet">
 <div id="chips" role="group" aria-label="Areas of the car"><button data-area="engine">Engine</button><button data-area="exhaust">Exhaust</button><button data-area="fuel">Fuel</button><button data-area="cabin">Cabin</button></div>
 <div id="landing">
 <button id="connect" class="main">Connect</button>
-<div class="also"><button id="other" hidden>Other adapter</button><button id="trips" hidden>Trips</button><button id="demo">Watch the demo</button><button id="tools">Tools</button></div>
+<div class="also"><button id="other" hidden>Other adapter</button><button id="trips" hidden>Trips</button><button id="demo">Watch the demo</button><button id="lookup">Look up a code</button><button id="tools">Tools</button></div>
 </div>
 <div id="content"></div>
 <div id="settings" hidden><label>Vehicle type <select id="kind"><option value="car">Car</option><option value="suv">SUV</option><option value="van">Van</option><option value="pickup">Pickup</option><option value="unknown">Something else</option></select></label><button id="tools2">Tools</button></div>
@@ -52,6 +47,7 @@
 </nav>
 </section>
 <dialog id="toolbox" aria-label="Tools">
+<div id="demobar" class="row" hidden><select id="scene" aria-label="Demo situation"></select><button id="drop">Drop connection</button><button id="leave">Leave demo</button></div>
 <div class="row"><button class="c" id="live" disabled>Pause</button><button class="c" id="codes" disabled>Read codes</button><button id="closetools">Close</button></div>
 <div class="row"><input id="cmd" placeholder="Command" aria-label="Command" autocapitalize="characters" autocorrect="off"><button class="c" id="send" disabled>Send</button></div>
 <pre id="log"></pre>
