@@ -4,7 +4,7 @@ GET /__look prints the copies. GET /__status sums up the session: connection,
 latest value of each reading, errors and recent traffic. The same record is kept
 in .debug/ (not in git) so it survives reloads. The VIN is never written there. POST /__run sends one read-only command to the
 adapter through the connected page and returns the reply. The script is added while serving, so index.html
-and the published site are unchanged. Usage: python3 tools/serve.py <port>
+and the published site are unchanged. Users and trips are kept in pitcrew.db, see db.py. Usage: python3 tools/serve.py <port>
 """
 import json
 import queue
@@ -16,6 +16,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import config
+import db
 from scan import PIDS, replies
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -148,6 +149,14 @@ SCRIPT = b"""
 """
 
 
+# What the page may write to the database
+SAVES = {
+    '/__db/trip': lambda d: db.save_trip(d),
+    '/__db/delete-trip': lambda d: db.delete_trip(d['id']),
+    '/__db/user': lambda d: db.save_user(d.get('name')),
+}
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args):
         super().__init__(*args, directory=str(ROOT))
@@ -170,11 +179,13 @@ class Handler(SimpleHTTPRequestHandler):
         # Refuse other host names so another website cannot read the copies
         if self.headers.get('Host') not in HOSTS:
             return self.reply(403)
-        if '/.' in self.path:
+        if '/.' in self.path or '/pitcrew.db' in self.path.lower():
             return self.reply(404)
         if self.path == '/__status':
             with record_lock:
                 return self.reply(200, status().encode())
+        if self.path == '/__db':
+            return self.reply(200, json.dumps(db.everything()).encode(), 'application/json')
         if self.path == '/__look':
             return self.reply(200, look().encode())
         if self.path == '/__next':
@@ -198,10 +209,16 @@ class Handler(SimpleHTTPRequestHandler):
         origin = (self.headers.get('Origin') or '').removeprefix('http://')
         if self.path == '/__run':
             return self.run_command(size)
-        if self.path not in ('/__report', '/__result') or origin not in HOSTS or size > MAX_BODY:
+        if self.path not in ('/__report', '/__result', *SAVES) or origin not in HOSTS or size > MAX_BODY:
             self.close_connection = True
             return self.reply(403)
         data = json.loads(self.rfile.read(size))
+        if self.path in SAVES:
+            try:
+                saved = SAVES[self.path](data)
+            except db.Refused as e:
+                return self.reply(400, str(e).encode())
+            return self.reply(200, json.dumps(saved).encode(), 'application/json')
         if self.path == '/__result':
             results.put(data)
         elif data.get('closed'):

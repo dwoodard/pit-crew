@@ -290,9 +290,17 @@ function codeSheet(s, code){
 const when = t => { const d = new Date(t), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 86400000); return (days === 0 ? 'Today' : days === 1 ? 'Yesterday' : d.toLocaleDateString('en-US', days < 7 ? {weekday: 'long'} : {month: 'short', day: 'numeric'})) + ', ' + d.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}); };
 export const tripName = t => when(t.start);
 export const clock = s => s < 60 ? Math.floor(s) + ' s' : s < 3600 ? Math.floor(s / 60) + ' min ' + Math.floor(s % 60) + ' s' : Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min';
-export function tripsSheet(trips, example, kept){
+// Who the trips belong to. Only where there is a database: people is {users, user, guest} or null
+function whose(people, problem){
+  if (!people) return '';
+  const {users, user, guest} = people;
+  const pick = users.length ? `<label>Trips of <select id="who"><option value="">Guest</option>${users.map(u => `<option value="${u.id}"${u.id === user ? ' selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>` : '';
+  const save = `<details class="fold"><summary>${users.length ? 'Add a user' : 'Save as a user'}</summary><div><p>${guest ? `The ${guest === 1 ? 'guest trip goes' : guest + ' guest trips go'} with it. ` : ''}No password, and it stays on this computer.</p><div class="row"><input id="username" maxlength="40" placeholder="Name" aria-label="Name of the user" autocomplete="off"><button data-do="adduser">Save</button></div>${problem ? `<p class="bad" role="alert">${esc(problem)}</p>` : ''}</div></details>`;
+  return `<section class="whose">${pick}${save}</section>`;
+}
+export function tripsSheet(trips, example, kept, people = null, problem = ''){
   const rows = trips.map(t => `<div class="trip"><button data-trip="${esc(t.id)}"><b>${esc(when(t.start))}</b><span>${Math.max(1, Math.round((t.end - t.start) / 60000))} min, ${t.miles.toFixed(1)} mi${t.codes.length ? ', ' + esc(t.codes.join(', ')) : ''}</span><canvas data-spark="${esc(t.id)}"></canvas></button>${t.example ? '' : `<button class="delete" data-delete="${esc(t.id)}" aria-label="Delete the trip from ${esc(when(t.start))}">Delete</button>`}</div>`).join('');
-  return `<h2 class="title">Trips ${example ? '<small>Example data</small>' : ''}</h2>${rows || '<p>Your next drive shows up here. Trips stay on this device.</p>'}${kept || example ? '' : '<p>This browser does not let the app keep trips after you close the page.</p>'}`;
+  return `<h2 class="title">Trips ${example ? '<small>Example data</small>' : ''}</h2>${rows || '<p>Your next drive shows up here. Trips stay on this device.</p>'}${kept || example ? '' : '<p>This browser does not let the app keep trips after you close the page.</p>'}${whose(example ? null : people, problem)}`;
 }
 
 export function snapshotHead(s){

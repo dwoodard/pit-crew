@@ -1,4 +1,4 @@
-// Records each drive on this device. Nothing is sent anywhere, and the VIN is never saved.
+// Records each drive on this device. Nothing leaves it, and the VIN is never saved.
 
 export const FIELDS = ['0C', '0D', '04', '11', '10', '05', 'volts', '2F', '0B'];
 const EVERY = 1000, END_AFTER = 120000, SAVE_EVERY = 15000;
@@ -72,5 +72,51 @@ export async function openTrips(){
       if (db) await run('readwrite', s => s.put(trip)); else memory.set(trip.id, structuredClone(trip));
       for (const old of (await all()).slice(KEEP)) await remove(old.id);
     },
+  };
+}
+
+const CHUNK = 1500;
+// Trips and users in pitcrew.db, kept by the local server (tools/serve.py). null when that server is not there.
+// Without a user, trips belong to the guest. old: trips this browser kept before, copied over once.
+export async function openLocal(remember, old = async () => [], ask = (path, options) => fetch(path, options)){
+  const post = async (path, data) => {
+    const r = await ask(path, {method: 'POST', body: JSON.stringify(data), keepalive: true});
+    if (!r.ok) throw new Error(await r.text() || 'Could not save');
+    return r.json();
+  };
+  let users = [], trips = new Map(), user = null;
+  const sent = new Map();  // trip -> its last second in the database
+  const load = async () => {
+    const r = await ask('/__db');
+    if (!r.ok) throw new Error('No database');
+    const all = await r.json();
+    users = all.users; trips = new Map(all.trips.map(t => [t.id, t]));
+    for (const t of all.trips) sent.set(t.id, t.samples.at(-1)?.[0] ?? -1);
+  };
+  try { await load(); } catch (e) { return null; }
+  const choose = id => { user = users.some(u => u.id === id) ? id : null; remember.setItem('user', String(user ?? '')); };
+  choose(Number(remember.getItem('user')) || null);
+  const save = async trip => {
+    if (!trip.samples.length) return;
+    const owner = trips.has(trip.id) ? trips.get(trip.id).user : user;
+    trips.set(trip.id, {...trip, user: owner});
+    // Only the new samples travel, in pieces the server accepts
+    for (;;) {
+      const from = sent.get(trip.id) ?? -1, fresh = trip.samples.filter(s => s[0] > from), some = fresh.slice(0, CHUNK);
+      await post('/__db/trip', {...trip, user: owner, samples: some});
+      if (some.length) sent.set(trip.id, some.at(-1)[0]);
+      if (fresh.length <= CHUNK) return;
+    }
+  };
+  if (!remember.getItem('copied')) {
+    try { for (const t of await old()) if (!trips.has(t.id)) await save({...t, user: null}); remember.setItem('copied', '1'); } catch (e) {}  // tried again next time
+  }
+  return {
+    kept: true, save,
+    all: async () => [...trips.values()].filter(t => t.user === user).sort((a, b) => b.start - a.start),
+    async remove(id){ await post('/__db/delete-trip', {id}); trips.delete(id); },
+    people: () => ({users, user, guest: [...trips.values()].filter(t => t.user === null).length}),
+    choose,
+    async add(name){ const made = await post('/__db/user', {name}); await load(); choose(made.id); return made; },
   };
 }
