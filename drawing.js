@@ -182,8 +182,8 @@ export function draw(svg, kind, parts, cylinders){
 
 // ---- Camera. The drawing fills the window, and the view box decides what part of it is seen.
 
-// What the camera can frame, nose-left: [front, back, passenger side, driver's side]
-export const AREAS = {whole: [128, 1316, 214, 686], landing: [128, 664, 190, 710]};
+// Areas of the vehicle, nose-left: [front, back, passenger side, driver's side]
+export const AREAS = {whole: [128, 1316, 214, 686], engine: [122, 506, 222, 678], exhaust: [122, 546, 222, 678], fuel: [820, 1140, 222, 678], cabin: [462, 716, 222, 678], landing: [128, 664, 190, 710]};
 
 export class Camera {
   constructor(svg){ this.svg = svg; this.now = this.goal = null; this.run = 0; }
