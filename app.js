@@ -180,17 +180,41 @@ function tag(wanted, close){
 }
 function settle(slot){
   const place = document.body.dataset.place, edge = [camera.spot([700, 664])[0], camera.spot([700, 236])[0]], roomy = slot.width > 620;
+  // Close up, labels keep clear of the parts and the way back
+  const solid = place === 'whole' ? [] : [...$('vehicle').querySelectorAll('.airbox,.cell,.can,.canister,.valve,.sensor,.radiator,.wheelrim'), $('back')].map(e => e.getBoundingClientRect()).filter(r => r.width);
   for (const left of [true, false]) {
-    const set = [...labels.values()].filter(l => l.left === left);
+    let set = [...labels.values()].filter(l => l.left === left);
+    const show = (l, on) => { for (const e of [l.b, l.line, l.dot]) e.toggleAttribute('hidden', !on); };
+    for (const l of set) show(l, true);
+    // Too many for the height: smaller labels first, then leave out the last ones that are not a problem
+    let gap = set.length > 7 ? 4 : 8;
+    const over = () => set.reduce((sum, l) => sum + l.b.offsetHeight + gap, -gap) > slot.height - 4;
+    if (over()) { gap = 2; for (const l of set) l.b.classList.add('tight'); }
+    while (over()) {
+      const extra = set.findLast(l => !l.bad);
+      if (!extra) break;
+      show(extra, false); set = set.filter(l => l !== extra);
+    }
     for (const l of set) { l.xy = camera.spot(scene.at[l.anchor]); l.h = l.b.offsetHeight; l.w = l.b.offsetWidth; }
     set.sort((a, b) => a.xy[1] - b.xy[1]);
-    const gap = set.length > 7 ? 4 : 8, top = slot.top + 2, bottom = slot.bottom - 2;
+    const top = slot.top + 2, bottom = slot.bottom - 2;
     let y = top;
     for (const l of set) { l.y = Math.max(y, l.xy[1] - l.h / 2); y = l.y + l.h + gap; }
     let floor = bottom;
     for (const l of [...set].reverse()) { l.y = Math.min(l.y, floor - l.h); floor = l.y - gap; }
+    for (const l of set) l.x = left ? Math.max(slot.left + 12, roomy ? Math.min(edge[0], slot.left + slot.width * .3) - 60 - l.w : 0) : Math.min(slot.right - 12 - l.w, roomy ? Math.max(edge[1], slot.right - slot.width * .3) + 60 : Infinity);
+    if (solid.length) {
+      let from = top, rest = set.reduce((sum, l) => sum + l.h + gap, -gap);
+      for (const l of set) {
+        const last = Math.max(from, bottom - rest), want = l.xy[1] - l.h / 2;
+        const cost = y => Math.abs(y - want) + solid.reduce((sum, r) => sum + Math.max(0, Math.min(l.x + l.w, r.right) - Math.max(l.x, r.left) + 3) * Math.max(0, Math.min(y + l.h, r.bottom) - Math.max(y, r.top) + 3), 0);
+        l.y = from;
+        for (let y = from; y <= last; y += 3) if (cost(y) < cost(l.y)) l.y = y;
+        from = l.y + l.h + gap; rest -= l.h + gap;
+      }
+    }
     for (const l of set) {
-      const x = left ? Math.max(slot.left + 12, roomy ? Math.min(edge[0], slot.left + slot.width * .3) - 60 - l.w : 0) : Math.min(slot.right - 12 - l.w, roomy ? Math.max(edge[1], slot.right - slot.width * .3) + 60 : Infinity);
+      const x = l.x;
       l.b.style.transform = `translate(${x}px,${l.y}px)`;
       const from = left ? x + l.w + (place === 'whole' ? 2 : 0) : x - (place === 'whole' ? 6 : 0), mid = l.y + l.h / 2;
       const inside = l.xy[0] > x - 4 && l.xy[0] < x + l.w + 4;
@@ -202,8 +226,9 @@ function settle(slot){
   // The two instructions, beside the plug and the start button
   const [px, py] = camera.spot(scene.at.plug), [sx, sy] = camera.spot(scene.at.start), a = $('step1'), b = $('step2'), r = 60 / camera.goal.size;
   const side = px - r - a.offsetWidth - 8 > slot.left - 150 && wide.matches;
-  a.style.transform = side ? `translate(${px - r - a.offsetWidth - 8}px,${py - a.offsetHeight / 2}px)` : `translate(${slot.left + 10}px,${py + r + 4}px)`;
-  b.style.transform = side ? `translate(${sx + r * .5 + 12}px,${sy - b.offsetHeight / 2}px)` : `translate(${slot.right - 10 - b.offsetWidth}px,${py + r + 4}px)`;
+  const under = Math.min(py + r + 4, slot.bottom - a.offsetHeight - 6);
+  a.style.transform = side ? `translate(${px - r - a.offsetWidth - 8}px,${py - a.offsetHeight / 2}px)` : `translate(${slot.left + 10}px,${under}px)`;
+  b.style.transform = side ? `translate(${sx + r * .5 + 12}px,${sy - b.offsetHeight / 2}px)` : `translate(${slot.right - 10 - b.offsetWidth}px,${under}px)`;
 }
 
 // ---- Graphs

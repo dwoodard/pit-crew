@@ -67,7 +67,7 @@ export function labels(s, view, area, wide){
       else if (p === 'purge') push(p, 'purge', false, 'Purge', text(s, '2E'));
       else if (p === 'vapor') push(p, 'vapor', true, 'Tank pressure', text(s, '32'));
       else if (p === 'coolant') push(p, 'coolant2', false, NAMES[p], VALUE[p](s));
-      else push(p, p, LEFT.has(p), p === 'light' ? 'Check-engine light' : NAMES[p], VALUE[p](s));
+      else push(p, p, p !== 'light' && LEFT.has(p), p === 'light' ? 'Check-engine light' : NAMES[p], VALUE[p](s));
     }
     return out;
   }
@@ -76,7 +76,7 @@ export function labels(s, view, area, wide){
   for (const p of wrong) list.add(p.part);
   for (const p of list) {
     const code = bad.get(p)?.kind === 'code' || bad.get(p)?.kind === 'misfire' ? bad.get(p).key : null;
-    push(p, p, LEFT.has(p), p === 'vapor' && leaks(s) ? 'Leak tests' : NAMES[p], code && !wide ? code : VALUE[p](s) || code);
+    push(p, p === 'light' ? 'dash' : p, LEFT.has(p), p === 'vapor' && leaks(s) ? 'Leak tests' : NAMES[p], code && !wide ? code : VALUE[p](s) || code);
   }
   return out;
 }

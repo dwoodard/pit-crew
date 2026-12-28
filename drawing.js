@@ -109,7 +109,7 @@ export function draw(svg, kind, parts, cylinders){
         at['cylinder' + n] = [x + 24, cy];
       }
     });
-    at.engine = [two ? 357 : 334, 386];
+    at.engine = [384, 346];
   }
   if (parts.air) {
     const p = group('air', 'engine');
@@ -143,7 +143,7 @@ export function draw(svg, kind, parts, cylinders){
     ring(p, 244, 304, 50);
     box(p, 'cell', 214, 276, 60, 56, 7);
     path(p, 'signs', 'M232 318L250 318M241 309L241 327M241 282L241 300');
-    at.battery = [250, 304];
+    at.battery = [250, 277];
   }
   if (parts.computer) {
     const p = group('computer', 'cabin');
@@ -160,7 +160,7 @@ export function draw(svg, kind, parts, cylinders){
     const p = group('light', 'cabin');
     box(p, 'dash', 626, 462, 20, 106, 6); dot(p, 'lamp', 636, 476, 5.5);
     dot(p, 'wheelrim', 676, 515, 28); path(p, 'rim', 'M676 489L676 541');
-    at.light = [636, 476];
+    at.light = [636, 476]; at.dash = [636, 566];  // the lamp, and the near end of the dashboard
     const a = group('adapter', 'cabin');
     box(a, 'plug', 532, 566, 26, 18, 4);
     at.adapter = [545, 566];
