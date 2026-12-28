@@ -1,6 +1,6 @@
 // One screen that changes with the moment. The vehicle never leaves; the sheet below it carries the detail.
 import {draw, Camera, ALL, el} from './drawing.js';
-import {READINGS, FAST, decode, parseCodes, parseTests, parseSoftware, useCodes} from './readings.js';
+import {READINGS, FAST, decode, parseCodes, parseTests, parseSoftware, useCodes, useDetails, detailOf, isListed} from './readings.js';
 import {identify, readSupported, partsFrom, choose} from './vehicle.js';
 import {drivingNext, Alerts} from './mode.js';
 import {History, graph} from './history.js';
@@ -17,6 +17,7 @@ const memory = () => demo ? demoStore : store;
 const wide = matchMedia('(min-width:700px)'), still = matchMedia('(prefers-reduced-motion: reduce)');
 
 let state = say.blank(), session = 0, demo = null;
+let query = '';  // what is typed in the code lookup
 let tab = 'now', area = null, alert = null, replay = null;
 let drive = {on: false, since: null}, passenger = false, warned = null, alerts = new Alerts(), watching = false;
 let step = '', opening = false;
@@ -67,6 +68,15 @@ function morph(old, fresh){
 function fill(e, html){ const t = document.createElement('template'); t.innerHTML = html; morph(e, t.content); }
 const sheet = html => fill($('content'), html);
 
+// Explanations come in small files, by the first three characters, and only when a code is on show
+const asking = {};
+function learn(code){
+  const file = code.slice(0, 3), now = Date.now();
+  if (!isListed(code) || detailOf(code) || asking[file] > now - 15000) return;
+  asking[file] = now;
+  fetch(`details/${file}.json`).then(r => r.json()).then(all => { asking[file] = Infinity; useDetails(all); render(); }).catch(() => {});
+}
+
 let queued = false;
 function render(){
   if (queued) return;
@@ -79,6 +89,9 @@ function paint(){
   const place = v === 'area' ? area : problem ? say.AREA_OF[problem.part] || 'whole' : v === 'codes' && s?.codes?.length ? say.AREA_OF[say.problems(s).find(p => s.codes.includes(p.key))?.part] || 'whole' : first ? 'landing' : 'whole';
   body.dataset.view = v; body.dataset.place = place;
   body.classList.toggle('first', first); body.classList.toggle('asleep', !state.connected && !replay && !first);
+
+  for (const c of s?.codes || []) learn(c);
+  for (const d of $('content').querySelectorAll('.hit[open]')) learn(d.dataset.code);
 
   // Words
   put($('name'), v === 'connecting' || !s ? (state.vehicle?.name || '') : s.vehicle?.name || '');
@@ -99,7 +112,7 @@ function paint(){
   if (v === 'driving') driving(s);
   if (v !== 'replay' || lastView !== 'replay') sheet({
     landing: () => '', driving: () => '', connecting: () => say.connectingSheet(state, step), now: () => say.nowSheet(s, wide.matches), area: () => say.areaSheet(s, area),
-    alert: () => say.alertSheet(s, problem), codes: () => say.codesSheet(s || state, wide.matches), trips: () => say.tripsSheet(list(), !!demo, !shelf || shelf.kept), replay: replaySheet,
+    alert: () => say.alertSheet(s, problem), codes: () => say.codesSheet(s || state, wide.matches, query), trips: () => say.tripsSheet(list(), !!demo, !shelf || shelf.kept), replay: replaySheet,
   }[v]());
   if (v === 'replay' && replay.trip) scrubber();
   if (v !== lastView) $('content').scrollTop = 0;
@@ -116,7 +129,7 @@ function paint(){
   if (first && wide.matches) slot = new DOMRect(slot.left + 150, slot.top, Math.max(60, slot.width - 170), slot.height);  // room for the instructions
   if (slot.width < 40 || slot.height < 40) return;
   const before = camera.goal, moved = camera.aim(place, slot, !still.matches && lastView !== '');
-  const wanted = v === 'now' || v === 'area' || v === 'replay' ? say.labels(s, v, place === 'whole' ? null : place, slot.width > 620 && slot.height > 600)
+  const wanted = !s ? [] : v === 'now' || v === 'area' || v === 'replay' ? say.labels(s, v, place === 'whole' ? null : place, slot.width > 620 && slot.height > 600)
     : v === 'alert' || v === 'codes' ? say.labels(s, v, null, false).filter(l => problem ? l.part === problem.part : l.bad && (place === 'whole' || say.AREA_OF[l.part] === place))
     : v === 'landing' && s ? say.labels(s, v, null, false).filter(l => l.bad).map(l => ({...l, label: 'Last time'})) : [];
   tag(wanted, place !== 'whole');
@@ -448,6 +461,7 @@ document.addEventListener('click', async e => {
   if (!b) return;
   const d = b.dataset;
   if (d.do) go[d.do]();
+  else if (d.find) { search(d.find); $('find').value = query; $('content').scrollTop = 0; return; }
   else if (d.trip) openTrip(d.trip);
   else if (d.delete) { if (!confirm('Delete this trip from this device?')) return; await shelf.remove(d.delete); return refresh(); }
   else if (d.skip) seek(replay.t + +d.skip);
@@ -457,7 +471,9 @@ document.addEventListener('click', async e => {
   else return;
   render();
 });
-$('content').addEventListener('input', e => { if (e.target.id === 'scrub') { replay.playing = false; seek(+e.target.value); } });
+function search(text){ query = text; $('found').replaceChildren(); paint(); if ($('found').querySelectorAll('.hit').length === 1) $('found').querySelector('.hit').open = true; }
+$('content').addEventListener('toggle', e => { if (e.target.open && e.target.dataset.code) { learn(e.target.dataset.code); render(); } }, true);
+$('content').addEventListener('input', e => { if (e.target.id === 'find') return search(e.target.value); if (e.target.id === 'scrub') { replay.playing = false; seek(+e.target.value); } });
 $('back').onclick = () => { if (replay) { tab = replay.trip ? 'trips' : 'codes'; replay = null; } else area = null; render(); };
 $('look').onclick = () => { area = say.AREA_OF[say.problems(state)[0]?.part] || null; if (!area) tab = 'codes'; render(); };
 $('passenger').onclick = () => { passenger = true; render(); };
@@ -467,6 +483,7 @@ $('warning').addEventListener('toggle', e => { if (e.target.open) e.target.scrol
 $('reopen').onclick = () => { if (warned) warned.until = Infinity; render(); };
 $('warnclose').onclick = e => { e.stopPropagation(); if (warned) warned.until = 0; render(); };
 $('warnshow').onclick = () => { const p = say.problems(state).find(p => p.key === warned?.key); passenger = true; tab = 'now'; area = say.AREA_OF[p?.part] || null; render(); };
+$('lookup').onclick = () => { tab = 'codes'; render(); };
 $('trips').onclick = () => { tab = 'trips'; render(); };
 for (const id of ['tools', 'tools2']) $(id).onclick = () => $('toolbox').showModal();
 $('closetools').onclick = () => $('toolbox').close();

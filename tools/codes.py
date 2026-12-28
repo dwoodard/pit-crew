@@ -1,4 +1,5 @@
-"""Build codes.json, the title of every shared P-code grouped by the part of the drawing it belongs to.
+"""Build codes.json, the title of every shared P-code grouped by the part of the drawing it belongs to,
+and details/P00.json to details/P34.json with what each code means, its causes, signs and related codes.
 
 Usage: python3 tools/codes.py [generic.min.json]   (downloads the list when no file is given)
 Source: OBDex, https://github.com/foerbsnavi/OBDex, data released under CC0 1.0.
@@ -12,7 +13,8 @@ from collections import defaultdict
 from pathlib import Path
 
 SOURCE = 'https://foerbsnavi.github.io/OBDex/generic.min.json'
-OUT = Path(__file__).resolve().parent.parent / 'codes.json'
+ROOT = Path(__file__).resolve().parent.parent
+OUT, DETAILS = ROOT / 'codes.json', ROOT / 'details'
 
 # First match wins. "1" at the end of a part becomes 2 when the title names bank 2.
 RULES = [(part, re.compile(pattern, re.I)) for part, pattern in [
@@ -61,15 +63,21 @@ def part_of(code, title):
 
 def main():
     raw = Path(sys.argv[1]).read_bytes() if len(sys.argv) > 1 else urllib.request.urlopen(SOURCE, timeout=120).read()
-    parts = defaultdict(dict)
+    parts, details = defaultdict(dict), defaultdict(dict)
     for entry in json.loads(raw):
         code, title = entry['code'], re.sub(r' - Duplicate Listing.*', '', ' '.join(entry['title']['en'].split()))
         if re.fullmatch(r'P[0-3][0-9A-F]{3}', code):
             parts[part_of(code, title)][code] = title
+            causes = [[c['label']['en'], c.get('likelihood', '')] for c in entry.get('common_causes', [])]
+            signs = [s['en'] for s in entry.get('symptoms', [])]
+            details[code[:3]][code] = [entry['description']['en'], causes, signs, [c for c in entry.get('related_codes', []) if c[0] == 'P']]
     total = sum(map(len, parts.values()))
     if total < 7000:
         raise SystemExit(f'Only {total} codes found, so codes.json was not changed')
     OUT.write_text(json.dumps({p: dict(sorted(parts[p].items())) for p in sorted(parts)}, ensure_ascii=False, separators=(',', ':')) + '\n')
+    DETAILS.mkdir(exist_ok=True)
+    for name, codes in details.items():
+        (DETAILS / f'{name}.json').write_text(json.dumps(dict(sorted(codes.items())), ensure_ascii=False, separators=(',', ':')) + '\n')
     print(total, 'codes:', ', '.join(f'{p} {len(c)}' for p, c in sorted(parts.items())))
 
 

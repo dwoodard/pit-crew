@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {AREA_OF, blank, labels, codesSheet, headline, nowSheet, problems, options, alertSheet} from '../views.js';
 import {readFileSync} from 'node:fs';
-import {decode, parseCodes, parseTests, limitUsed, parseSoftware, explain, partFor, anatomy, twin, useCodes} from '../readings.js';
+import {decode, parseCodes, parseTests, limitUsed, parseSoftware, explain, partFor, anatomy, twin, useCodes, useDetails, findCodes} from '../readings.js';
 
 test('decodes readings the car really sent', () => {
   for (const [id, reply, text] of [['0C', '41 0C 0A F8', '702 rpm'], ['05', '41 05 78', '176 °F'], ['0D', '41 0D 4A', '46 mph'], ['10', '41 10 08 96', '21.98 g/s'],
@@ -78,4 +78,14 @@ test('screens hold up with a code that is not drawn', () => {
   assert.deepEqual(labels(s, 'now', null, false).map(l => [l.part, l.value]), [['gearbox', 'P0741']]);
   assert.match(codesSheet(s), /Not on the drawing/); assert.doesNotMatch(codesSheet(s), /undefined/);
   assert.match(headline(s)[1], /^2 parts/); assert.match(nowSheet(s, true), /P1234/);
+});
+test('any code can be looked up by number or by word', () => {
+  assert.deepEqual(findCodes('P0420').codes, ['P0420']); assert.deepEqual(findCodes(' 0420 ').codes, ['P0420']); assert.deepEqual(findCodes('p042').codes[0], 'P0420');
+  assert.ok(findCodes('misfire cylinder 3').codes.includes('P0303')); assert.ok(findCodes('gearbox', {gearbox: 'Gearbox'}).more > 500);
+  assert.deepEqual(findCodes('x').codes, []); assert.deepEqual(findCodes('zzzz').codes, []);
+  for (const name of new Set(Object.values(JSON.parse(readFileSync(new URL('../codes.json', import.meta.url)))).flatMap(p => Object.keys(p)).map(c => c.slice(0, 3)))) useDetails(JSON.parse(readFileSync(new URL(`../details/${name}.json`, import.meta.url))));
+  const s = {...blank(), codes: ['P0741']};
+  for (const html of [codesSheet(s), codesSheet(blank(), false, 'P0741')]) { assert.match(html, /What could cause it/); assert.match(html, /burnt fluid/); assert.doesNotMatch(html, /undefined|null|<details[^>]* open/); }
+  assert.match(codesSheet(blank(), false, 'P1234'), /own meaning/); assert.match(codesSheet(blank(), false, '<img src=x>'), /&lt;img/);
+  assert.match(options(s, problems(s)[0]), /burnt fluid/);
 });

@@ -23,5 +23,6 @@ Run `just` to list the commands. `just dev` serves the app, `just demo` opens it
 | `mode.js`, `history.js`, `trips.js` | Driving and alerts, graphs, saved trips |
 | `demo.js` | The simulated car |
 | `codes.json` | Title and part of every shared P-code, made by `tools/codes.py` from [OBDex](https://github.com/foerbsnavi/OBDex) (CC0) |
+| `details/` | What each code means, its causes and signs, loaded when a code is opened. Same source |
 
 The design is in `design/pit-crew.figcraft`.
