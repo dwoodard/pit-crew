@@ -1,5 +1,5 @@
 // What each screen says. Turns the current readings into labels and text, and does not touch the page.
-import {READINGS, limitUsed, explain, partFor, anatomy, twin, detailOf, isListed, findCodes} from './readings.js';
+import {READINGS, limitUsed, explain, partFor, anatomy, detailOf, isListed, findCodes} from './readings.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
 export const AREA_OF = {coolant: 'engine', battery: 'engine', air: 'engine', throttle: 'engine', engine: 'engine', mix1: 'exhaust', mix2: 'exhaust', o2a: 'exhaust', o2b: 'exhaust', cat1: 'exhaust', cat2: 'exhaust', egr: 'exhaust', exhaust: 'exhaust', gearbox: 'engine', fuel: 'fuel', vapor: 'fuel', computer: 'cabin', pedal: 'cabin', light: 'cabin', adapter: 'cabin', speed: 'cabin'};
@@ -81,6 +81,18 @@ export function labels(s, view, area, wide){
   return out;
 }
 
+// One label for each part with a stored code. Only what should be fixed soon is red
+export function codeLabels(s, only){
+  const out = new Map();
+  for (const p of storedCodes(s)) {
+    if (!p.part || only && p.key !== only) continue;
+    const had = out.get(p.part), cylinder = p.key.match(CYLINDER);
+    if (had) { had.value = had.value.replace(/( \+\d+)?$/, m => ' +' + ((+m || 0) + 1)); continue; }
+    out.set(p.part, {part: p.part, anchor: p.part === 'light' ? 'dash' : p.part, left: LEFT.has(p.part) || p.part === 'mix1', label: cylinder ? 'Cylinder ' + Number(cylinder[1]) : NAMES[p.part], value: p.key, bad: !!only || urgency(p.key) === 'soon', code: p.key});
+  }
+  return [...out.values()];
+}
+
 // ---- Sheets, as HTML
 
 const cell = (name, value, cls = '') => value === undefined || value === null ? '' : `<div class="${cls}"><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`;
@@ -130,7 +142,7 @@ export function options(s, p){
   const now = grid([reading(s, '0C'), reading(s, '04'), reading(s, '05'), cell('Battery', volts(s)), p.kind === 'fuel' ? reading(s, '2F', 'Tank') : '']) + (p.kind === 'misfire' ? misfireRow(s) : '');
   return fold('What can I do now?', each(DO[p.kind] || DO.other))
     + fold('What could it be?', cause ? each(cause) : code && causes(p.key) || `<p>${code ? `Search for ${esc(p.key)} with your car’s model, or ask a shop to read it.` : 'Ask a shop to look at it.'}</p>`)
-    + fold('What does the car report?', (code ? fold(`How ${p.key} is built`, anatomyRow(p.key), 'in') : '') + (now ? fold('Readings right now', now, 'in') : ''));
+    + fold('What does the car report?', (code ? fold(`How ${p.key} is built`, built(p.key), 'in') : '') + (now ? fold('Readings right now', now, 'in') : ''));
 }
 const card = (s, p) => `<details class="problem"><summary><b>${p.kind === 'code' || p.kind === 'misfire' ? esc(p.key) : 'Now'}</b><span>${esc(p.title)}</span><em>See why</em></summary>${why(p)}</details>`;
 const cards = (s, area) => problems(s).filter(p => !area || AREA_OF[p.part] === area).map(p => card(s, p)).join('');
@@ -175,45 +187,93 @@ export function alertSheet(s, p){
   return `<p class="new"><i></i>New problem<b>${p.kind === 'code' || p.kind === 'misfire' ? esc(p.key) : ''}</b></p><h2 class="title">${esc(p.title)}</h2>${body}${options(s, p)}<button class="main" data-do="gotit">Got it</button>`;
 }
 
-const anatomyRow = code => { const parts = anatomy(code); return `<dl class="parts p${parts.length}">${parts.map(p => `<div><dt>${esc(p.text)}</dt><dd>${esc(p.means)}</dd></div>`).join('')}</dl>`; };
-// Meaning, causes, signs and related codes, each opening on its own
-const facts = code => {
-  const d = detailOf(code), fold = (name, html) => html ? `<details class="fold"><summary>${name}</summary><div>${html}</div></details>` : '';
-  if (!d) return isListed(code) ? '<p class="wait">Loading the details. This needs a connection.</p>' : '';
-  return fold('What it means', `<p>${esc(d[0])}</p>`) + fold('What could cause it', causes(code)) + fold('What you may notice', d[2].length ? `<ul>${d[2].map(x => `<li><span>${esc(x)}</span></li>`).join('')}</ul>` : '')
-    + fold('Related codes', d[3].filter(isListed).map(c => `<button class="near" data-find="${c}"><b>${c}</b> ${esc(explain(c))}</button>`).join(''));
+// ---- Codes
+
+const CYLINDER = /^P03(0[1-9]|1[0-2])$/, MISFIRE = /^P03(0\d|1[0-2])$/;
+const STOP = /^P0(21[78]|524)$/;  // too hot, or oil pressure too low
+// Lean mixture, oxygen sensors, catalysts, exhaust recirculation, fuel vapor and a slow warm-up. A code that is not listed is never said to be able to wait
+const CAN_WAIT = /^P0(128|17[14]|13\d|14[0-7]|15\d|16[0-7]|4[0-6]\d)$/;
+export const urgency = code => MISFIRE.test(code) || STOP.test(code) || code === 'P0562' ? 'soon' : CAN_WAIT.test(code) ? 'wait' : 'check';
+const URGENCY = {soon: 'Fix soon', check: 'Have it checked', wait: 'Can wait'};
+const advice = code => STOP.test(code) ? 'Pull over when it is safe and switch the engine off.' : MISFIRE.test(code) ? 'Drive gently. If the check-engine light flashes, pull over when it is safe and switch the engine off.'
+  : {soon: 'Drive gently and have it repaired soon.', wait: 'You can keep driving while the car feels normal. Plan a repair when it suits you.', check: 'Have it checked. If the car shakes, loses power or smells, pull over when it is safe and switch the engine off.'}[urgency(code)];
+// The stored codes, most urgent first
+export const storedCodes = s => problems(s).filter(p => s.codes?.includes(p.key)).sort((a, b) => Object.keys(URGENCY).indexOf(urgency(a.key)) - Object.keys(URGENCY).indexOf(urgency(b.key)));
+const orderFor = code => /^P04[23][0-2]$/.test(code) ? ORDER.cat : MISFIRE.test(code) ? ORDER.misfire : null;
+const firstCheck = code => {
+  const cause = orderFor(code)?.[0][0] || detailOf(code)?.[1][0]?.[0].replace(/ \(.*$/, '');
+  return cause ? 'Check first: ' + cause.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase()) : '';
+};
+const lamp = s => num(s, '01') === undefined ? '' : num(s, '01') ? 'on' : 'off';
+
+// The code in large type, each part led to its meaning. The last part comes first, so no line crosses another
+const ROLE = ['The part of the car', 'Who set the meaning', 'The system', 'The exact fault'];
+const built = code => {
+  const parts = anatomy(code), n = parts.length;
+  return `<div class="built n${n}">${parts.map((p, i) => `<b style="grid-area:1/${i + 1}">${esc(p.text)}</b>`).join('')}${parts.map((p, i) => {
+    const row = n - i + 1;
+    return `${row > 2 ? `<i style="grid-area:2/${i + 1}/${row}"></i>` : ''}<i class="turn" style="grid-area:${row}/${i + 1}/${row + 1}/${n + 1}"></i><p style="grid-area:${row}/${n + 1}">${esc(p.means)}<small>${i === n - 1 ? ROLE[3] : ROLE[i]}</small></p>`;
+  }).reverse().join('')}</div>`;
+};
+const fold = (name, html) => html ? `<details class="fold"><summary>${name}</summary><div>${html}</div></details>` : '';
+// Meaning, causes, signs, how it is built and related codes, each opening on its own
+const facts = (code, withCauses = true) => {
+  const d = detailOf(code), how = fold(`How ${code} is built`, built(code));
+  if (!d) return (isListed(code) ? '<p class="wait">Loading the details. This needs a connection.</p>' : '') + how;
+  return fold('What it means', `<p>${esc(d[0])}</p>`) + (withCauses ? fold('What could cause it', causes(code)) : '') + fold('What you may notice', d[2].length ? `<ul>${d[2].map(x => `<li><span>${esc(x)}</span></li>`).join('')}</ul>` : '')
+    + how + fold('Related codes', d[3].filter(isListed).map(c => `<button class="near" data-find="${c}"><b>${c}</b> ${esc(explain(c))}</button>`).join(''));
 };
 const web = (code, s) => { const car = /^Demo/.test(s?.vehicle?.name || '') ? '' : s?.vehicle?.name || ''; return `<a class="web" target="_blank" rel="noopener noreferrer" href="https://www.google.com/search?q=${encodeURIComponent(`${code} ${car}`.trim())}">Search the web for ${esc(`${code} ${car}`.trim())}</a>`; };
-// Any code, with or without a car. The box and the results keep their places so typing is not interrupted
-function lookup(s, query){
-  const q = query.trim(), {codes, more} = findCodes(q, NAMES), one = q.toUpperCase().replace(/\s/g, '');
-  const part = c => { const p = partFor(c); return p ? NAMES[p] : 'Not on the drawing'; };
-  const item = c => `<details class="fold hit" data-code="${c}"><summary><b>${c}</b><span>${esc(explain(c))}<small>${part(c)}</small></span></summary><div>${anatomyRow(c)}${facts(c)}${s?.connected && partFor(c) ? `<button data-area="${AREA_OF[partFor(c)]}">Show on the car</button>` : ''}${web(c, s)}</div></details>`;
-  const none = /^[PBCU][0-3][0-9A-F]{3}$/.test(one) ? `<div class="fold"><div><h3>${one}</h3>${anatomyRow(one)}<p>${one[0] === 'P' ? 'Each car maker gives this number its own meaning.' : 'The list holds engine and gearbox codes only.'}</p>${web(one, s)}</div></div>` : `<p>Nothing found for “${esc(q)}”. Try a code such as P0420, or a word such as misfire.</p>`;
-  const hits = q.length < 2 ? '' : codes.length ? `<p class="count">${more ? `First ${codes.length} of ${codes.length + more}. Add a word to narrow it down.` : codes.length === 1 ? '1 code' : codes.length + ' codes'}</p>${codes.map(item).join('')}` : none;
-  return `<section class="lookup"><input id="find" type="search" value="${esc(query)}" placeholder="Look up P0420, or a word" aria-label="Look up a code or a word" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="found" aria-live="polite">${hits}</div></section>`;
+
+// Which codes page is on show: 'find', 'list', or the code that is open. A single code opens by itself
+export function codesPage(s, at = {}){
+  const codes = s?.codes;
+  if (at.find || !codes) return 'find';
+  return codes.includes(at.code) ? at.code : codes.length === 1 ? codes[0] : 'list';
 }
-// How a stored code is built, and the codes related to it. Never sets open: that would reopen what the user closed.
-const breakdown = (s, code) => {
-  const other = twin(code), n = s.vehicle?.cylinders;
-  const strip = n && /^P03(0[1-9]|1[0-2])$/.test(code) ? `<p>Last two digits are the cylinder</p><div class="cylinders">${[...Array(n).keys()].map(i => {
-    const end = String(i + 1).padStart(2, '0');
-    return `<div class="${s.codes.includes('P03' + end) ? 'some' : ''}"><b>${end}</b></div>`;
-  }).join('')}</div>` : '';
-  const body = `${anatomyRow(code)}${other ? `<p>Same fault, other side: <b>${other}</b> ${esc(explain(other))}</p>` : ''}${strip}${facts(code)}${web(code, s)}`;
-  return s.codes.length > 1 ? `<details class="anatomy"><summary>What ${esc(code)} means</summary>${body}</details>` : `<div class="anatomy">${body}</div>`;
-};
-export const codesSheet = (s, wide, query = '') => lookup(s, query) + `<section>${query.trim().length > 1 ? '' : stored(s)}</section>`;
-function stored(s){
-  if (s.codes === null) return '<h2 class="title">Codes</h2><p>Connect to your car to read its codes, or look up any code above.</p>';
-  const n = s.codes.length;
-  const list = problems(s).filter(p => s.codes.includes(p.key)).map(p => {
-    const inside = `<b>${esc(p.key)}</b><small>${s.permanent.includes(p.key) ? 'Permanent' : num(s, '01') ? 'Light is on' : 'Light is off'}</small><span>${esc(p.title)}</span>`;
-    return (p.part ? `<button class="code" data-area="${AREA_OF[p.part]}">${inside}</button>` : `<div class="code">${inside}<span class="off">Not on the drawing</span></div>`) + breakdown(s, p.key);
+export const codesSheet = (s, at = {}) => { const page = codesPage(s, at); return page === 'find' ? findSheet(s, at.query || '') : page === 'list' ? listSheet(s) : codeSheet(s, page); };
+
+// Any code, with or without a car. The box and the results keep their places so typing is not interrupted
+function findSheet(s, query){
+  const q = query.trim(), all = findCodes(q, NAMES, Infinity).codes, one = q.toUpperCase().replace(/\s/g, '');
+  const mine = (s?.codes || []).filter(c => all.includes(c)), rest = all.filter(c => !mine.includes(c)), codes = rest.slice(0, 40);
+  const part = c => { const p = partFor(c); return p ? NAMES[p] : 'Not on the drawing'; };
+  const item = c => `<details class="hit" data-code="${c}"><summary><span>${esc(explain(c))}<small>${part(c)}</small></span><b>${c}</b></summary><div>${facts(c)}${s?.connected && partFor(c) ? `<button data-area="${AREA_OF[partFor(c)]}">Show on the car</button>` : ''}${web(c, s)}</div></details>`;
+  const none = /^[PBCU][0-3][0-9A-F]{3}$/.test(one) ? `<div><h3>${one}</h3>${built(one)}<p>${one[0] === 'P' ? 'Each car maker gives this number its own meaning.' : 'The list holds engine and gearbox codes only.'}</p>${web(one, s)}</div>` : `<p>Nothing found for “${esc(q)}”. Try a code such as P0420, or a word such as misfire.</p>`;
+  const count = rest.length > codes.length ? `First ${codes.length + mine.length} of ${all.length}. Add a word to narrow it down.` : all.length === 1 ? '1 code' : all.length + ' codes';
+  const hits = q.length < 2 ? '' : all.length ? `<p class="count">${count}</p>${mine.map(c => row(c, 'Stored in your car', 'soon')).join('')}${codes.map(item).join('')}` : none;
+  return `<h2 class="title">Look up a code</h2><section class="lookup"><input id="find" type="search" value="${esc(query)}" placeholder="P0420, or a word" aria-label="Look up a code or a word" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><div id="found" aria-live="polite">${hits}</div></section>`;
+}
+
+const row = (code, note, cls = '', tag = '') => `<button class="code ${cls}" data-show="${esc(code)}">${tag ? `<em>${tag}</em>` : ''}<span>${esc(explain(code))}</span><b>${esc(code)}</b>${note ? `<small>${esc(note)}</small>` : ''}</button>`;
+const seenOnce = s => s.pending.filter(c => !s.codes.includes(c)).map(c => `<p><b>${esc(c)}</b> seen once, not confirmed yet: ${esc(explain(c))}.</p>`).join('');
+const again = '<button data-do="read">Read codes again</button>';
+function listSheet(s){
+  const list = storedCodes(s), n = list.length, light = lamp(s);
+  const head = `<div class="codeshead"><h2 class="title">${n ? n + ' stored codes' : 'No stored codes'}</h2><button data-do="find" aria-label="Look up a code"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="M15 15L21 21"/></svg></button>${light ? `<p>The check-engine light is ${light}</p>` : ''}</div>`;
+  const groups = Object.keys(URGENCY).map(u => {
+    const codes = list.filter(p => urgency(p.key) === u).map(p => p.key);
+    if (!codes.length) return '';
+    return u === 'soon' ? codes.map(c => row(c, STOP.test(c) ? advice(c) : [MISFIRE.test(c) ? 'Drive gently.' : '', firstCheck(c)].filter(Boolean).join(' '), 'soon', URGENCY.soon)).join('') : `<h3 class="group">${URGENCY[u]}</h3>${codes.map(c => row(c, firstCheck(c) || (partFor(c) ? '' : 'Not on the drawing'))).join('')}`;
   }).join('');
-  const later = s.pending.filter(c => !s.codes.includes(c)).map(c => `<p><b>${esc(c)}</b> seen once, not confirmed yet: ${esc(explain(c))}.</p>`).join('');
-  const leak = used(s, 'leak');
-  return `<h2 class="title">${n ? n + ' stored code' + (n > 1 ? 's' : '') : 'No stored codes'}</h2>${list}${later}${s.snapshot ? `<button data-do="snapshot">See the moment ${esc(s.snapshot.code)} was saved</button>` : ''}${tests(s)}${meter('Fuel vapor leak', leak)}<button data-do="read">Read codes again</button>`;
+  const closest = n ? '' : [['Sensor after catalyst 1', used(s, 'o2a')], ['Sensor after catalyst 2', used(s, 'o2b')], ['Catalyst 1', used(s, 'cat1')], ['Catalyst 2', used(s, 'cat2')], ['Fuel vapor leak', used(s, 'leak')]].filter(t => t[1] !== null).sort((a, b) => b[1] - a[1]).map(t => meter(...t)).join('');
+  return `${head}${groups}${seenOnce(s)}${closest ? `<h3>Closest to failing <small>share of the car’s fail limit</small></h3>${closest}` : ''}${s.snapshot && !s.codes.includes(s.snapshot.code) ? `<button data-do="snapshot">See the moment ${esc(s.snapshot.code)} was saved</button>` : ''}${again}`;
+}
+
+// What the car itself measured about a code, with the other side of the engine to compare
+function measured(s, code){
+  const part = partFor(code), pair = {cat1: ['cat1', 'cat2'], cat2: ['cat2', 'cat1'], o2a: ['o2a', 'o2b'], o2b: ['o2b', 'o2a'], vapor: ['leak'], egr: ['egr']}[part];
+  if (MISFIRE.test(code)) return misfireRow(s);
+  if (/^P017/.test(code)) { const trims = (part === 'mix2' ? ['08', '09'] : ['06', '07']).map(i => correction(s, i)).join(''); return trims && `<h3>What the car measured <small>under 10% is normal</small></h3>${trims}`; }
+  const names = {cat1: 'Catalyst 1', cat2: 'Catalyst 2', o2a: 'Sensor after catalyst 1', o2b: 'Sensor after catalyst 2', leak: 'Fuel vapor leak', egr: 'Exhaust recirculation'};
+  const rows = (pair || []).filter(k => used(s, k) !== null).map((k, i) => meter(names[k] + (i ? ', to compare' : ''), used(s, k))).join('');
+  return rows && `<h3>What the car measured <small>share of its fail limit</small></h3>${rows}`;
+}
+function codeSheet(s, code){
+  const order = orderFor(code), known = causes(code), light = lamp(s), alone = s.codes.length === 1;
+  const steps = order ? `<h3>Check in this order</h3><ol class="steps">${order.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ol>` : known ? `<h3>Likely causes</h3>${known}` : '';
+  return `<div class="onecode ${urgency(code)}"><b>${esc(code)}</b><small>${[s.permanent.includes(code) ? 'Permanent' : '', light && 'Light is ' + light, partFor(code) ? '' : 'Not on the drawing'].filter(Boolean).join('. ')}</small></div><h2 class="title">${esc(explain(code))}</h2><p>${advice(code)}</p>${steps}${measured(s, code)}`
+    + (s.snapshot?.code === code ? `<button data-do="snapshot">See the moment ${esc(code)} was saved</button>` : '') + `<section class="folds">${facts(code, !!order)}</section>${web(code, s)}${alone ? seenOnce(s) + again : ''}`;
 }
 
 const when = t => { const d = new Date(t), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 86400000); return (days === 0 ? 'Today' : days === 1 ? 'Yesterday' : d.toLocaleDateString('en-US', days < 7 ? {weekday: 'long'} : {month: 'short', day: 'numeric'})) + ', ' + d.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}); };

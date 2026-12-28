@@ -182,12 +182,6 @@ export function anatomy(code){
   // Only P0 codes keep the group table for their third character
   return code.startsWith('P0') && GROUP[code[2]] ? [...start, {text: code[2], means: GROUP[code[2]]}, {text: code.slice(3), means: fault}] : [...start, {text: code.slice(2), means: fault}];
 }
-// The same fault on the other side of the engine, or null
-const TWINS = [['P0420', 'P0430'], ['P0171', 'P0174'], ['P0172', 'P0175']];
-export function twin(code){
-  const pair = TWINS.find(p => p.includes(code));
-  return pair ? pair.find(c => c !== code) : null;
-}
 // The part of the drawing a code points at, or null. The patterns serve until the list has loaded
 export function partFor(code){
   if (listed.has(code)) return listed.get(code).part;
