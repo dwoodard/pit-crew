@@ -3,7 +3,7 @@
 See what your car is telling you. Live readings, trouble codes and self-test results for the Vgate vLinker MC+ OBD adapter, over Web Bluetooth.
 
 On iPhone, open https://dwoodard.github.io/pit-crew/ in the Bluefy browser. On a computer, use Chrome.
-No car nearby? Try https://dwoodard.github.io/pit-crew/?demo=drive
+No car nearby? Try https://dwoodard.github.io/pit-crew/?demo=idle
 
 - The app only reads. It never clears codes or changes anything in the car.
 - Trips are saved on your device and are not sent anywhere.
