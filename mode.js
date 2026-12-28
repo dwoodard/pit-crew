@@ -1,15 +1,3 @@
-// Decides what the screen should be doing. No drawing and no clock of its own, so it can be tested.
-
-const START = 3000, STOP = 10000, MOVING = 3;  // ms moving before the driving screen, ms stopped before leaving it, mph
-
-// Driving screen on or off. Waits out traffic lights and one-off readings.
-export function drivingNext(prev, mph, now){
-  const moving = mph > MOVING;
-  if (moving === prev.on) return {on: prev.on, since: null};
-  const since = prev.since ?? now;
-  return now - since >= (moving ? START : STOP) ? {on: moving, since: null} : {on: prev.on, since};
-}
-
 // Remembers which problems were already shown. A problem must last 2 s to count.
 export class Alerts {
   known = new Set(); waiting = new Map();
