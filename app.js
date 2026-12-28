@@ -503,7 +503,21 @@ const go = {
   gotit: () => { alert = null; }, find: () => { codeAt.find = true; }, snapshot: openSnapshot, read: readAgain,
   play: () => { if (replay.t >= length(replay.trip)) seek(0); replay.playing = !replay.playing; playedAt = Date.now(); },
 };
+// A tap on a pulse opens the problem behind it: the page of its code, or its own page when there is no code
+function openProblem(name){
+  const s = shown(), cylinder = name.match(/^cylinder(\d+)$/)?.[1];
+  const p = s && !replay && say.problems(s).find(p => cylinder ? p.key === 'P03' + cylinder.padStart(2, '0') : p.part === name);
+  if (!p) return;
+  const code = s.codes?.includes(p.key);
+  if (!code && !state.connected) return;
+  notices.delete(p.key); dash = false; warned = area = null;
+  alert = code ? null : p;
+  if (code) { tab = 'codes'; codeAt = {find: false, code: p.key, query: ''}; } else tab = 'now';
+  render();
+}
 document.addEventListener('click', async e => {
+  const spot = e.target.closest('[data-pulse]');
+  if (spot) return openProblem(spot.dataset.pulse);
   const b = e.target.closest('button,[data-area]');
   if (!b) return;
   const d = b.dataset;

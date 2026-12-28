@@ -170,10 +170,11 @@ export function draw(svg, kind, parts, cylinders){
   const pulse = names => {
     if (names.join() === shown) return;  // the same ones keep their rhythm
     shown = names.join(); layer.replaceChildren();
-    for (const name of names) {
-      const [x, y, r = 66] = middle[name] || at[name] || [];
-      if (x === undefined) continue;
-      const p = el('g', {class: 'pulse-at', 'data-part': name}, layer);
+    const spots = names.map(name => [name, ...(middle[name] || at[name] || [])]).filter(s => s.length > 1);
+    // The whole ring takes a tap. These lie under every glow, so the middle of a pulse is never covered by the ring next to it
+    for (const [name, x, y, r = 66] of spots) dot(layer, 'touch', x, y, r).dataset.pulse = name;
+    for (const [name, x, y, r = 66] of spots) {
+      const p = el('g', {class: 'pulse-at', 'data-pulse': name}, layer);
       dot(p, 'glow', x, y, r * .62); dot(p, 'beat', x, y, r); dot(p, 'beat', x, y, r);
     }
   };
